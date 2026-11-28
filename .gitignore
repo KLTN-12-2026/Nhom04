@@ -11,6 +11,7 @@ dist-ssr/
 # Sensitive & Database files
 taikhoan.txt
 *.sql
+!repair_system_db.sql
 
 # Logs
 logs/
