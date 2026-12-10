@@ -54,6 +54,7 @@ const createDevice = async (customerId, data) => {
     brand_id:         data.brand_id,
     model_name:       data.model_name || data.device_name || data.model,
     serial_number:    data.serial_number || null,
+    image_url:        data.image_url || null,
     imei:             data.imei || null,
     color:            data.color || null,
     storage_capacity: data.storage_capacity || null,
@@ -70,6 +71,7 @@ const updateDevice = async (customerId, deviceId, data) => {
     updateData.model_name = data.model_name || data.device_name || data.model;
   }
   if (data.serial_number !== undefined) updateData.serial_number = data.serial_number;
+  if (data.image_url !== undefined)     updateData.image_url     = data.image_url;
   if (data.imei !== undefined)          updateData.imei          = data.imei;
   if (data.color !== undefined)         updateData.color         = data.color;
   if (data.storage_capacity !== undefined) updateData.storage_capacity = data.storage_capacity;

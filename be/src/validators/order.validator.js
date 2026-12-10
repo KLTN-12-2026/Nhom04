@@ -28,9 +28,10 @@ const createOrderSchema = Joi.object({
   initial_condition_checklist: Joi.any().optional(),
   technician_diagnosis: Joi.string().trim().max(2000).optional().allow('', null),
   repair_method: Joi.string().trim().max(1000).optional().allow('', null),
-  estimated_duration_minutes: Joi.number().optional(),
+  estimated_duration_minutes: Joi.number().integer().min(0).optional(),
   labor_cost: Joi.number().min(0).optional(),
   parts_cost: Joi.number().min(0).optional(),
+  discount_amount: Joi.number().min(0).optional(),
   total_cost: Joi.number().min(0).optional(),
   estimated_cost: Joi.number().min(0).optional(),
   deposit_amount: Joi.number().min(0).optional(),
@@ -39,12 +40,12 @@ const createOrderSchema = Joi.object({
   customer_sim_card: Joi.boolean().optional(),
   customer_memory_card: Joi.boolean().optional(),
   internal_tech_notes: Joi.string().trim().max(2000).optional().allow('', null),
-  warranty_period_months: Joi.number().optional(),
+  warranty_period_months: Joi.number().integer().min(0).max(120).optional(),
   appointment_date: Joi.any().optional().allow(null, ''),
-  priority: Joi.string().valid('low', 'normal', 'high', 'urgent').default('normal'),
+  priority: Joi.string().trim().lowercase().valid('low', 'normal', 'high', 'urgent').default('normal'),
   customer_note: Joi.string().trim().max(1000).optional().allow('', null),
   need_vat: Joi.boolean().optional(),
-  vat_tax_percent: Joi.number().optional(),
+  vat_tax_percent: Joi.number().min(0).max(100).optional(),
   vat_company_name: Joi.string().trim().max(255).optional().allow('', null),
   vat_tax_code: Joi.string().trim().max(50).optional().allow('', null),
   vat_company_address: Joi.string().trim().max(500).optional().allow('', null),
@@ -113,7 +114,7 @@ const publicBookingSchema = Joi.object({
     return res.cleanIssue;
   }),
   service_ids: Joi.array().items(Joi.number().integer().positive()).optional(),
-  receive_method: Joi.string().valid('at_store', 'at_home').default('at_store'),
+  receive_method: Joi.string().valid('at_store', 'at_home', 'home_pickup').default('at_store'),
   appointment_date: Joi.string().trim().optional().allow('', null),
   appointment_slot: Joi.string().trim().max(50).optional().allow('', null),
   customer_note: Joi.string().trim().max(1000).optional().allow('', null),
@@ -162,9 +163,9 @@ const deliverOrderSchema = Joi.object({
     .messages({ 'string.max': 'Biên bản bàn giao không vượt quá 2000 ký tự' }),
   after_repair_advice: Joi.string().trim().max(2000).optional().allow('', null)
     .messages({ 'string.max': 'Lời dặn dò kỹ thuật không vượt quá 2000 ký tự' }),
-  payment_status: Joi.string().valid('unpaid', 'partially_paid', 'paid').optional()
+  payment_status: Joi.string().valid('unpaid', 'partially_paid', 'paid').optional().allow('', null)
     .messages({ 'any.only': 'Trạng thái thanh toán phải là unpaid, partially_paid hoặc paid' }),
-  payment_method: Joi.string().valid('cash', 'transfer', 'card').optional()
+  payment_method: Joi.string().valid('cash', 'transfer', 'card').optional().allow('', null)
     .messages({ 'any.only': 'Phương thức thanh toán phải là cash, transfer hoặc card' }),
 }).custom((value, helpers) => {
   if (value.is_proxy_receiver) {
@@ -182,6 +183,34 @@ const deliverOrderSchema = Joi.object({
   return value;
 }).unknown(true);
 
+const updateOrderCostSchema = Joi.object({
+  total_cost: Joi.number().min(0).optional()
+    .messages({ 'number.min': 'Tổng chi phí không được là số âm' }),
+  labor_cost: Joi.number().min(0).optional()
+    .messages({ 'number.min': 'Tiền công kỹ thuật không được là số âm' }),
+  parts_cost: Joi.number().min(0).optional()
+    .messages({ 'number.min': 'Tiền linh kiện không được là số âm' }),
+  discount_amount: Joi.number().min(0).optional()
+    .messages({ 'number.min': 'Số tiền giảm giá không được là số âm' }),
+  deposit_amount: Joi.number().min(0).optional()
+    .messages({ 'number.min': 'Số tiền đặt cọc không được là số âm' }),
+  vat_tax_percent: Joi.number().min(0).max(100).optional()
+    .messages({
+      'number.min': 'Thuế VAT phải nằm trong khoảng 0% đến 100%',
+      'number.max': 'Thuế VAT phải nằm trong khoảng 0% đến 100%',
+    }),
+  warranty_period_months: Joi.number().integer().min(0).max(120).optional()
+    .messages({
+      'number.min': 'Thời hạn bảo hành không được là số âm',
+      'number.max': 'Thời hạn bảo hành tối đa 120 tháng',
+    }),
+  estimated_duration_minutes: Joi.number().integer().min(0).optional()
+    .messages({ 'number.min': 'Thời gian dự kiến không được là số âm' }),
+  payment_status: Joi.string().valid('unpaid', 'partially_paid', 'paid').optional(),
+  payment_method: Joi.string().valid('cash', 'transfer', 'card').optional(),
+  note: Joi.string().trim().max(2000).optional().allow('', null),
+}).unknown(true);
+
 module.exports = {
   createOrderSchema,
   updateOrderStatusSchema,
@@ -189,4 +218,5 @@ module.exports = {
   orderFilterSchema,
   publicBookingSchema,
   deliverOrderSchema,
+  updateOrderCostSchema,
 };

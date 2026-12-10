@@ -23,7 +23,7 @@ import {
 import PrintOrderVoucherModal from '../../components/orders/PrintOrderVoucherModal';
 import StatusBadge from '../../components/common/StatusBadge';
 import { ordersApi } from '../../api/orders.api';
-import { formatCurrency, formatDateTime } from '../../utils/formatters';
+import { formatCurrency, formatDateTime, formatDeviceDisplayName } from '../../utils/formatters';
 import TaskProcessModal from '../../components/tech/TaskProcessModal';
 import OrderDetailModal from '../../components/orders/OrderDetailModal';
 import OrderAttachmentsManager from '../../components/common/OrderAttachmentsManager';
@@ -111,24 +111,24 @@ export const MyTasksPage = () => {
       if (orderDate !== dateFilter) return false;
     }
 
-    // 4. Lọc theo Tab trạng thái
+    // 4. Lọc theo Tab trạng thái (khớp 100% bảng order_statuses 1..8)
     if (filterTab === 'urgent') return Boolean(t.is_urgent);
     if (filterTab === 'pending') return [1, 2].includes(t.status_id);
-    if (filterTab === 'repairing') return t.status_id === 3;
-    if (filterTab === 'waiting_parts') return t.status_id === 7;
-    if (filterTab === 'done') return [4, 6].includes(t.status_id);
-    if (filterTab === 'delivered') return [5, 7].includes(t.status_id);
+    if (filterTab === 'repairing') return [3, 5].includes(t.status_id);
+    if (filterTab === 'waiting_parts') return t.status_id === 4;
+    if (filterTab === 'done') return t.status_id === 6;
+    if (filterTab === 'delivered') return t.status_id === 7;
     return true;
   });
 
-  // Đếm số lượng theo trạng thái
+  // Đếm số lượng theo trạng thái (khớp DB order_statuses)
   const totalCount = tasks.length;
   const urgentCount = tasks.filter((t) => Boolean(t.is_urgent)).length;
   const pendingCount = tasks.filter((t) => [1, 2].includes(t.status_id)).length;
-  const repairingCount = tasks.filter((t) => t.status_id === 3).length;
-  const waitingPartsCount = tasks.filter((t) => t.status_id === 7).length;
-  const doneCount = tasks.filter((t) => [4, 6].includes(t.status_id)).length;
-  const deliveredCount = tasks.filter((t) => [5, 7].includes(t.status_id)).length;
+  const repairingCount = tasks.filter((t) => [3, 5].includes(t.status_id)).length;
+  const waitingPartsCount = tasks.filter((t) => t.status_id === 4).length;
+  const doneCount = tasks.filter((t) => t.status_id === 6).length;
+  const deliveredCount = tasks.filter((t) => t.status_id === 7).length;
 
   const resetFilters = () => {
     setSearch('');
@@ -263,11 +263,29 @@ export const MyTasksPage = () => {
           }`}
         >
           <CheckCircle2 className="h-3.5 w-3.5" />
-          <span>Hoàn thành</span>
+          <span>Hoàn thành (Chờ giao)</span>
           <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
             filterTab === 'done' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-800'
           }`}>
             {doneCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFilterTab('delivered')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+            filterTab === 'delivered'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+          }`}
+        >
+          <CheckCircle2 className="h-3.5 w-3.5" />
+          <span>Đã bàn giao</span>
+          <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+            filterTab === 'delivered' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+          }`}>
+            {deliveredCount}
           </span>
         </button>
       </div>
@@ -382,19 +400,28 @@ export const MyTasksPage = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredTasks.map((task) => {
             const isPending = [1, 2].includes(task.status_id);
-            const isRepairing = task.status_id === 3;
-            const isCompleted = [4, 5, 6].includes(task.status_id);
+            const isChecking = task.status_id === 3 || task.status_id === 4;
+            const isDone = [6, 7].includes(task.status_id);
+            const isReadyToHandover = task.status_id === 6;
+            const isClosedOrder = [7, 8].includes(task.status_id);
+            const statusAccent = isDone
+              ? 'border-l-4 border-l-emerald-500'
+              : isPending
+              ? 'border-l-4 border-l-blue-600'
+              : isChecking
+              ? 'border-l-4 border-l-amber-500'
+              : 'border-l-4 border-l-indigo-600';
 
             return (
               <div
                 key={task.id}
-                className="pos-card p-4 hover:border-blue-300 transition-all flex flex-col justify-between space-y-3"
+                className={`pos-card ${statusAccent} p-4 hover:border-blue-300 hover:shadow-md transition-all flex flex-col justify-between space-y-3`}
               >
                 {/* Card Header: Mã đơn + Trạng thái */}
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-sm font-black text-slate-900 font-mono">
+                      <span className="text-sm font-black text-slate-900 font-mono tabular-nums whitespace-nowrap">
                         #{task.order_code || task.id}
                       </span>
                       <StatusBadge
@@ -402,24 +429,30 @@ export const MyTasksPage = () => {
                         statusName={task.OrderStatus?.status_name || task.status?.status_name}
                       />
                       {task.is_urgent && (
-                        <span className="inline-flex items-center gap-0.5 text-[9px] font-black bg-rose-100 text-rose-700 px-1.5 py-0.2 rounded border border-rose-200 uppercase tracking-wider">
+                        <span className="inline-flex items-center gap-0.5 text-[9px] font-black bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded border border-rose-200 uppercase tracking-wider whitespace-nowrap">
                           <Zap className="w-2.5 h-2.5 fill-rose-600 text-rose-600" />
                           Hỏa tốc
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">
+                    <div className="text-[11px] text-slate-400 mt-0.5 font-mono tabular-nums">
                       {formatDateTime(task.created_at)}
                     </div>
                   </div>
 
                   {/* Chi phí */}
-                  <div className="text-right">
-                    <span className="text-sm font-black text-blue-700 font-mono block">
-                      {formatCurrency(task.total_cost || 0)}
-                    </span>
+                  <div className="text-right shrink-0">
+                    {Number(task.total_cost) > 0 ? (
+                      <span className="text-sm font-black text-blue-700 font-mono tabular-nums block">
+                        {formatCurrency(task.total_cost)}
+                      </span>
+                    ) : (
+                      <span className="inline-block text-[10.5px] font-semibold text-amber-700 bg-amber-50 border border-amber-200/70 px-2 py-0.5 rounded-md">
+                        Chưa báo giá
+                      </span>
+                    )}
                     {(task.labor_cost > 0 || task.parts_cost > 0) && (
-                      <div className="text-[10px] text-slate-400 font-mono">
+                      <div className="text-[10px] text-slate-400 font-mono tabular-nums mt-0.5">
                         Công: {formatCurrency(task.labor_cost || 0)} • LK: {formatCurrency(task.parts_cost || 0)}
                       </div>
                     )}
@@ -432,7 +465,10 @@ export const MyTasksPage = () => {
                     <div className="flex items-center gap-1.5 truncate">
                       <Smartphone className="h-3.5 w-3.5 text-blue-600 shrink-0" />
                       <span className="truncate">
-                        {task.device?.brand?.brand_name || task.CustomerDevice?.brand || ''} {task.device?.model_name || task.CustomerDevice?.device_name}
+                        {formatDeviceDisplayName(
+                          task.device?.brand?.brand_name || task.CustomerDevice?.brand,
+                          task.device?.model_name || task.CustomerDevice?.device_name
+                        )}
                       </span>
                     </div>
                     {task.battery_health && (
@@ -505,9 +541,21 @@ export const MyTasksPage = () => {
                         className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-bold shadow-xs transition-colors flex items-center gap-1"
                       >
                         <Wrench className="h-3 w-3" />
-                        <span>Nhận sửa</span>
+                        <span>{task.status_id === 1 ? 'Tiếp nhận' : 'Nhận kiểm tra'}</span>
                       </button>
-                    ) : (
+                    ) : isReadyToHandover ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTask(task);
+                          setIsDetailOpen(true);
+                        }}
+                        className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-bold shadow-xs transition-colors flex items-center gap-1"
+                      >
+                        <CheckCircle2 className="h-3 w-3" />
+                        <span>Bàn giao</span>
+                      </button>
+                    ) : !isClosedOrder ? (
                       <button
                         type="button"
                         onClick={() => {
@@ -519,7 +567,7 @@ export const MyTasksPage = () => {
                         <Wrench className="h-3 w-3" />
                         <span>Xử lý</span>
                       </button>
-                    )}
+                    ) : null}
                   </div>
                 </div>
               </div>
@@ -573,12 +621,12 @@ export const MyTasksPage = () => {
         <Modal
           isOpen={!!attachmentTask}
           onClose={() => setAttachmentTask(null)}
-          maxWidth="max-w-3xl"
+          maxWidth="max-w-4xl"
           title={`Hồ Sơ Ảnh & Tài Liệu: #${attachmentTask.order_code || attachmentTask.id}`}
-          description={`Thiết bị: ${attachmentTask.device?.model_name || attachmentTask.CustomerDevice?.device_name || 'Máy sửa'} - Khách: ${attachmentTask.customer?.full_name || attachmentTask.Customer?.full_name}`}
+          description={`Thiết bị: ${attachmentTask.device?.model_name || attachmentTask.CustomerDevice?.device_name || 'Máy sửa'} • Khách: ${attachmentTask.customer?.full_name || attachmentTask.Customer?.full_name || 'Khách hàng'}`}
         >
-          <div className="py-2">
-            <OrderAttachmentsManager orderId={attachmentTask.id} readOnly={false} />
+          <div className="py-1">
+            <OrderAttachmentsManager orderId={attachmentTask.id} order={attachmentTask} readOnly={false} />
           </div>
         </Modal>
       )}

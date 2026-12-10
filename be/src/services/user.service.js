@@ -4,6 +4,7 @@ const { Op } = require('sequelize');
 const { User, Role } = require('../models');
 const { getPagination, buildPaginationMeta } = require('../utils/pagination');
 const bcrypt = require('bcryptjs');
+const socketService = require('./socket.service');
 
 /**
  * Lấy danh sách người dùng (Admin)
@@ -105,18 +106,33 @@ const createUser = async (data) => {
  * Admin cập nhật user (có thể thay đổi role)
  */
 const updateUser = async (id, data) => {
-  const user = await getUserById(id);
-  const allowedFields = ['full_name', 'phone', 'address', 'role_id'];
+  const user = await User.findByPk(id);
+  if (!user) {
+    const err = new Error('Không tìm thấy tài khoản');
+    err.statusCode = 404;
+    throw err;
+  }
+  const allowedFields = ['full_name', 'phone', 'address', 'role_id', 'is_active'];
   const updateData = {};
   allowedFields.forEach((f) => {
     if (data[f] !== undefined) updateData[f] = data[f];
   });
+  // Nếu Admin khóa tài khoản hoặc đổi vai trò, thu hồi ngay toàn bộ token cũ & ngắt socket
+  const shouldRevoke =
+    (updateData.is_active !== undefined && Boolean(updateData.is_active) === false) ||
+    (updateData.role_id !== undefined && Number(updateData.role_id) !== Number(user.role_id));
+  if (shouldRevoke) {
+    updateData.token_version = Number(user.token_version ?? 0) + 1;
+  }
   await user.update(updateData);
+  if (shouldRevoke) {
+    socketService.disconnectUserSockets(user.id);
+  }
   return getUserById(id);
 };
 
 /**
- * Admin đặt lại mật khẩu user
+ * Admin đặt lại mật khẩu user (hook beforeUpdate của User tự hash bằng bcrypt)
  */
 const resetPassword = async (id, newPassword) => {
   const user = await User.findByPk(id);
@@ -125,9 +141,12 @@ const resetPassword = async (id, newPassword) => {
     err.statusCode = 404;
     throw err;
   }
-  const saltRounds = parseInt(process.env.BCRYPT_SALT_ROUNDS) || 12;
-  const hashed = await bcrypt.hash(newPassword, saltRounds);
-  await user.update({ password_hash: hashed });
+  await user.update({
+    password_hash:       newPassword,
+    token_version:       Number(user.token_version ?? 0) + 1,
+    password_changed_at: new Date(Math.floor(Date.now() / 1000) * 1000),
+  });
+  socketService.disconnectUserSockets(user.id);
   return { message: 'Đặt lại mật khẩu thành công' };
 };
 

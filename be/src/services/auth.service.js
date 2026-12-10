@@ -3,6 +3,7 @@
 const jwt  = require('jsonwebtoken');
 const jwtConfig = require('../config/jwt');
 const { User, Role } = require('../models');
+const socketService = require('./socket.service');
 
 const register = async (data) => {
   const { full_name, email, phone, password, address } = data;
@@ -37,23 +38,34 @@ const login = async (email, password) => {
   });
 
   if (!user) {
-    const err = new Error('Email không tồn tại');
+    const err = new Error('Email hoặc mật khẩu không chính xác');
     err.statusCode = 401;
+    throw err;
+  }
+
+  if (!user.is_active) {
+    const err = new Error('Tài khoản đã bị khóa hoặc vô hiệu hóa. Vui lòng liên hệ quản trị viên');
+    err.statusCode = 403;
     throw err;
   }
 
   const isPasswordValid = await user.comparePassword(password);
   if (!isPasswordValid) {
-    const err = new Error('Mật khẩu không chính xác');
+    const err = new Error('Email hoặc mật khẩu không chính xác');
     err.statusCode = 401;
     throw err;
   }
 
+  const loginTime = new Date();
+  await User.update({ last_login: loginTime }, { where: { id: user.id } });
+  user.setDataValue('last_login', loginTime);
+
   const payload = {
-    id:      user.id,
-    email:   user.email,
-    role_id: user.role_id,
-    role:    user.role ? user.role.role_name : null,
+    id:            user.id,
+    email:         user.email,
+    role_id:       user.role_id,
+    role:          user.role ? user.role.role_name : null,
+    token_version: Number(user.token_version ?? 0),
   };
 
   const accessToken = jwt.sign(payload, jwtConfig.secret, { expiresIn: jwtConfig.expiresIn });
@@ -89,10 +101,17 @@ const updateProfile = async (userId, data) => {
 };
 
 const changePassword = async (userId, currentPassword, newPassword) => {
-  const user = await User.findByPk(userId);
+  const user = await User.findByPk(userId, {
+    include: [{ model: Role, as: 'role', attributes: ['id', 'role_name'] }],
+  });
   if (!user) {
     const err = new Error('Tài khoản không tồn tại');
     err.statusCode = 404;
+    throw err;
+  }
+  if (!user.is_active) {
+    const err = new Error('Tài khoản đã bị khóa hoặc vô hiệu hóa');
+    err.statusCode = 403;
     throw err;
   }
   const isValid = await user.comparePassword(currentPassword);
@@ -101,8 +120,30 @@ const changePassword = async (userId, currentPassword, newPassword) => {
     err.statusCode = 400;
     throw err;
   }
-  await user.update({ password_hash: newPassword });
-  return { message: 'Đổi mật khẩu thành công' };
+
+  const nextTokenVersion = Number(user.token_version ?? 0) + 1;
+  const changedAt = new Date(Math.floor(Date.now() / 1000) * 1000);
+  await user.update({
+    password_hash:       newPassword,
+    token_version:       nextTokenVersion,
+    password_changed_at: changedAt,
+  });
+  socketService.disconnectUserSockets(user.id);
+
+  // Cấp token mới cho phiên vừa đổi mật khẩu (toàn bộ token cũ đã bị vô hiệu hóa)
+  const payload = {
+    id:            user.id,
+    email:         user.email,
+    role_id:       user.role_id,
+    role:          user.role ? user.role.role_name : null,
+    token_version: nextTokenVersion,
+  };
+  const accessToken = jwt.sign(payload, jwtConfig.secret, { expiresIn: jwtConfig.expiresIn });
+
+  return {
+    message: 'Đổi mật khẩu thành công. Các phiên đăng nhập cũ đã được đăng xuất.',
+    accessToken,
+  };
 };
 
 module.exports = { register, login, getProfile, updateProfile, changePassword };

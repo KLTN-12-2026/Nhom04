@@ -6,11 +6,8 @@ import {
   Edit3, Search, X, Check, Save, FileCode, FolderOpen,
   ArrowRight, FileCheck, HelpCircle
 } from 'lucide-react';
-import axios from 'axios';
+import api from '../../api/client';
 import toast from 'react-hot-toast';
-
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-const AI_BASE = 'http://localhost:8000';
 
 export default function AIKnowledgePage() {
   const [activeTab, setActiveTab] = useState('files'); // 'files' | 'db' | 'chat'
@@ -56,14 +53,14 @@ export default function AIKnowledgePage() {
   const loadData = async () => {
     try {
       const [statsRes, llmRes, docsRes] = await Promise.all([
-        axios.get(`${API_BASE}/api/ai/stats`).catch(() => null),
-        axios.get(`${API_BASE}/api/ai/llm-status`).catch(() => null),
-        axios.get(`${API_BASE}/api/ai/documents`).catch(() => null),
+        api.get('/ai/stats').catch(() => null),
+        api.get('/ai/llm-status').catch(() => null),
+        api.get('/ai/documents').catch(() => null),
       ]);
-      setStats(statsRes?.data || null);
-      setLlmStatus(llmRes?.data || null);
-      if (docsRes?.data?.documents) {
-        setDocuments(docsRes.data.documents);
+      setStats(statsRes || null);
+      setLlmStatus(llmRes || null);
+      if (docsRes?.documents) {
+        setDocuments(docsRes.documents);
       }
     } catch (e) {
       console.error('Failed to load AI knowledge data:', e);
@@ -83,8 +80,8 @@ export default function AIKnowledgePage() {
   const handleReindex = async () => {
     setReindexing(true);
     try {
-      const res = await axios.post(`${API_BASE}/api/ai/reindex`);
-      toast.success(res?.data?.message || 'Đã đồng bộ và nạp lại toàn bộ tài liệu cho RAG!');
+      const res = await api.post('/ai/reindex');
+      toast.success(res?.message || 'Đã đồng bộ và nạp lại toàn bộ tài liệu cho RAG!');
       await loadData();
     } catch {
       toast.error('Lỗi khi nạp lại tài liệu. Kiểm tra AI service!');
@@ -96,8 +93,8 @@ export default function AIKnowledgePage() {
   // Open Edit Modal & Fetch Document Content
   const handleOpenEdit = async (filename) => {
     try {
-      const res = await axios.get(`${API_BASE}/api/ai/documents/${encodeURIComponent(filename)}`);
-      const doc = res?.data?.document;
+      const res = await api.get(`/ai/documents/${encodeURIComponent(filename)}`);
+      const doc = res?.document;
       if (doc) {
         setEditingDoc(doc);
         setEditTitle(doc.title || '');
@@ -116,11 +113,11 @@ export default function AIKnowledgePage() {
     }
     setSavingEdit(true);
     try {
-      const res = await axios.put(`${API_BASE}/api/ai/documents/${encodeURIComponent(editingDoc.filename)}`, {
+      const res = await api.put(`/ai/documents/${encodeURIComponent(editingDoc.filename)}`, {
         title: editTitle,
         content: editContent,
       });
-      toast.success(res?.data?.message || 'Đã cập nhật tài liệu và nạp lại cho RAG!');
+      toast.success(res?.message || 'Đã cập nhật tài liệu và nạp lại cho RAG!');
       setEditingDoc(null);
       await loadData();
     } catch {
@@ -142,12 +139,12 @@ export default function AIKnowledgePage() {
 
     setCreatingDoc(true);
     try {
-      const res = await axios.post(`${API_BASE}/api/ai/documents`, {
+      const res = await api.post('/ai/documents', {
         filename: finalName,
         title: newTitle || finalName,
         content: newContent,
       });
-      toast.success(res?.data?.message || 'Đã tạo tài liệu và nạp vào RAG thành công!');
+      toast.success(res?.message || 'Đã tạo tài liệu và nạp vào RAG thành công!');
       setIsCreateOpen(false);
       setNewFilename('');
       setNewTitle('');
@@ -165,8 +162,8 @@ export default function AIKnowledgePage() {
     if (!deletingFilename) return;
     setIsDeleting(true);
     try {
-      const res = await axios.delete(`${API_BASE}/api/ai/documents/${encodeURIComponent(deletingFilename)}`);
-      toast.success(res?.data?.message || 'Đã xóa tài liệu khỏi RAG!');
+      const res = await api.delete(`/ai/documents/${encodeURIComponent(deletingFilename)}`);
+      toast.success(res?.message || 'Đã xóa tài liệu khỏi RAG!');
       setDeletingFilename(null);
       await loadData();
     } catch {
@@ -176,7 +173,7 @@ export default function AIKnowledgePage() {
     }
   };
 
-  // Handle File Upload (.pdf, .docx, .txt, .md)
+  // Handle File Upload (.pdf, .docx, .txt, .md) thông qua Backend proxy có xác thực Admin
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -194,11 +191,11 @@ export default function AIKnowledgePage() {
 
     const toastId = toast.loading(`Đang tải lên và nạp '${file.name}' vào RAG...`);
     try {
-      const resp = await axios.post(`${AI_BASE}/knowledge/upload`, formData, {
+      const resp = await api.post('/ai/knowledge/upload', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
         timeout: 60000,
       });
-      toast.success(resp.data.message || 'Tải và nạp tài liệu thành công!', { id: toastId });
+      toast.success(resp?.message || 'Tải và nạp tài liệu thành công!', { id: toastId });
       setIsCreateOpen(false);
       await loadData();
     } catch {
@@ -215,12 +212,12 @@ export default function AIKnowledgePage() {
     setTestReply('');
     setTestSources([]);
     try {
-      const resp = await axios.post(`${API_BASE}/api/ai/chat`, {
+      const resp = await api.post('/ai/chat', {
         message: testMsg,
         session_id: 'admin_test_session',
       });
-      setTestReply(resp.data.reply || 'Không có phản hồi');
-      setTestSources(resp.data.sources || []);
+      setTestReply(resp?.reply || 'Không có phản hồi');
+      setTestSources(resp?.sources || []);
     } catch {
       setTestReply('Lỗi kết nối AI service. Đảm bảo service đang chạy trên port 8000!');
     } finally {

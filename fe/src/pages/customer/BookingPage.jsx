@@ -43,7 +43,14 @@ import { servicesApi } from '../../api/services.api';
 import { brandsApi } from '../../api/brands.api';
 import { useAuth } from '../../context/AuthContext';
 import { useSettings } from '../../context/SettingsContext';
-import { formatCurrency } from '../../utils/formatters';
+import { formatCurrency, formatDate, formatLocalDateIso, getApiErrorMessage } from '../../utils/formatters';
+import {
+  resolveDeviceContext,
+  filterAndSortCatalog,
+  getSuggestedIssuesByCategory,
+  sortBrandsForCategory,
+  inferDeviceCategoryFromService,
+} from '../../utils/deviceCatalogFilter';
 import { validatePhone, validateCustomerName } from '../../utils/bookingValidator';
 import toast from 'react-hot-toast';
 
@@ -87,17 +94,6 @@ const DEVICE_CATEGORY_ICONS = {
   5: Watch,
   6: Headphones,
 };
-
-const COMMON_ISSUES = [
-  'Màn hình nứt vỡ, sọc hiển thị, đơ cảm ứng',
-  'Pin chai phồng, sụt nguồn nhanh, báo bảo trì',
-  'Không nhận sạc, lỏng chân cắm sạc',
-  'Máy mất nguồn, sập nguồn đột ngột, rơi nước',
-  'Loa trong/ngoài rè, mic đàm thoại nhỏ',
-  'Máy nóng ran, quạt kêu to, đơ lag',
-  'Hỏng bàn phím, kẹt phím, lỗi trackpad',
-  'Vệ sinh & tra keo tản nhiệt tổng quát',
-];
 
 const SMART_MODEL_SUGGESTIONS = {
   1: {
@@ -155,17 +151,19 @@ export const BookingPage = () => {
   const { settings } = useSettings();
 
   const branchList = useMemo(() => {
-    if (settings?.branches && Array.isArray(settings.branches) && settings.branches.length > 0) {
-      return settings.branches.map((b, idx) => ({
+    const rawBranches = settings?.branches;
+    const hotline = settings?.hotline;
+    if (Array.isArray(rawBranches) && rawBranches.length > 0) {
+      return rawBranches.map((b, idx) => ({
         id: b.id || `branch_${idx}`,
         name: b.name || `Chi nhánh ${idx + 1}`,
         address: b.address,
-        phone: b.phone || settings.hotline || '1900 6868',
+        phone: b.phone || hotline || '1900 6868',
         hours: b.hours || '08:00 - 21:00',
       }));
     }
     return STORE_BRANCHES;
-  }, [settings?.branches, settings?.hotline]);
+  }, [settings]);
 
   const [step, setStep] = useState(1);
   const [loadingInitial, setLoadingInitial] = useState(true);
@@ -196,12 +194,13 @@ export const BookingPage = () => {
   });
   const [serviceSearch, setServiceSearch] = useState('');
   const [serviceFilterTab, setServiceFilterTab] = useState('all');
+  const [onlyMatchDeviceServices, setOnlyMatchDeviceServices] = useState(true);
   const [issueDescription, setIssueDescription] = useState(searchParams.get('issue') || '');
   const [isUrgent, setIsUrgent] = useState(false);
   const [keepOldParts, setKeepOldParts] = useState(true);
 
   // Form State - Step 3: Lịch Hẹn & Địa Điểm
-  const [receiveMethod, setReceiveMethod] = useState('at_store'); // 'at_store' | 'home_pickup'
+  const [receiveMethod, setReceiveMethod] = useState('at_store'); // 'at_store' | 'at_home'
   const [selectedBranch, setSelectedBranch] = useState(STORE_BRANCHES[0].address);
 
   useEffect(() => {
@@ -211,8 +210,7 @@ export const BookingPage = () => {
   }, [branchList, selectedBranch]);
 
   const [appointmentDate, setAppointmentDate] = useState(() => {
-    const today = new Date();
-    return today.toISOString().split('T')[0];
+    return formatLocalDateIso(new Date());
   });
   const [appointmentSlot, setAppointmentSlot] = useState(TIME_SLOTS[0].time);
 
@@ -230,10 +228,10 @@ export const BookingPage = () => {
 
   useEffect(() => {
     if (user) {
-      if (!fullName && user.full_name) setFullName(user.full_name);
-      if (!phone && user.phone) setPhone(user.phone);
-      if (!email && user.email) setEmail(user.email);
-      if (!address && user.address) setAddress(user.address);
+      if (user.full_name) setFullName((prev) => prev || user.full_name);
+      if (user.phone) setPhone((prev) => prev || user.phone);
+      if (user.email) setEmail((prev) => prev || user.email);
+      if (user.address) setAddress((prev) => prev || user.address);
     }
   }, [user]);
 
@@ -257,6 +255,19 @@ export const BookingPage = () => {
       setCategories(Array.isArray(catList) ? catList : []);
       setBrands(Array.isArray(bndList) ? bndList : []);
       setServices(Array.isArray(srvList) ? srvList : []);
+
+      // Tự động suy luận loại thiết bị & hãng đầu phù hợp nếu đi từ nút "Đặt sửa" của một dịch vụ cụ thể
+      const hasUrlCat = Boolean(searchParams.get('category'));
+      const urlFirstServiceId = searchParams.get('serviceId') || searchParams.get('serviceIds')?.split(',')[0];
+      if (!hasUrlCat && urlFirstServiceId && Array.isArray(srvList)) {
+        const preSrv = srvList.find((s) => String(s.id) === String(urlFirstServiceId.trim()));
+        if (preSrv) {
+          const inferredCat = inferDeviceCategoryFromService(preSrv);
+          setSelectedCategoryId(inferredCat);
+          const topBrand = sortBrandsForCategory(bndList, inferredCat)[0];
+          if (topBrand) setSelectedBrandId(topBrand.id);
+        }
+      }
     } catch (err) {
       console.warn('Lỗi tải dữ liệu khởi tạo:', err.message);
     } finally {
@@ -310,10 +321,25 @@ export const BookingPage = () => {
   const comboDiscount = selectedServicesList.length >= 2 ? rawEstimatedCost * 0.1 : 0;
   const finalEstimatedCost = rawEstimatedCost - comboDiscount;
 
-  // Filter tabs for services in Step 2
+  const bookingDeviceCtx = useMemo(() => {
+    const catObj = categories.find((c) => c.id === selectedCategoryId);
+    const bndObj = brands.find((b) => b.id === selectedBrandId);
+    return resolveDeviceContext({
+      category_id: selectedCategoryId,
+      category_name: catObj?.category_name || '',
+      brand_name: bndObj?.brand_name || '',
+      model_name: modelName,
+    });
+  }, [categories, brands, selectedCategoryId, selectedBrandId, modelName]);
+
+  // Filter tabs for services in Step 2 (chỉ hiển thị nhóm dịch vụ phù hợp với loại thiết bị đang đặt)
   const serviceCategoriesTabs = useMemo(() => {
+    const devicePool = filterAndSortCatalog(services, bookingDeviceCtx, {
+      onlyCompatibleType: onlyMatchDeviceServices && Boolean(bookingDeviceCtx.deviceType),
+      hideTestItems: true,
+    });
     const map = new Map();
-    services.forEach((s) => {
+    devicePool.forEach((s) => {
       if (s.category?.category_name) {
         map.set(String(s.category_id || s.category.id), s.category.category_name);
       }
@@ -322,23 +348,41 @@ export const BookingPage = () => {
       { id: 'all', name: 'Tất cả dịch vụ' },
       ...Array.from(map.entries()).map(([id, name]) => ({ id, name })),
     ];
-  }, [services]);
+  }, [services, bookingDeviceCtx, onlyMatchDeviceServices]);
+
+  useEffect(() => {
+    if (
+      serviceFilterTab !== 'all' &&
+      !serviceCategoriesTabs.some((t) => String(t.id) === String(serviceFilterTab))
+    ) {
+      setServiceFilterTab('all');
+    }
+  }, [serviceFilterTab, serviceCategoriesTabs]);
+
+  const displayedBrands = useMemo(
+    () => sortBrandsForCategory(brands, selectedCategoryId),
+    [brands, selectedCategoryId]
+  );
+
+  const suggestedIssues = useMemo(
+    () => getSuggestedIssuesByCategory(bookingDeviceCtx),
+    [bookingDeviceCtx]
+  );
 
   const filteredServices = useMemo(() => {
-    return services.filter((srv) => {
-      const matchKeyword =
-        !serviceSearch.trim() ||
-        srv.service_name?.toLowerCase().includes(serviceSearch.toLowerCase()) ||
-        srv.category?.category_name?.toLowerCase().includes(serviceSearch.toLowerCase());
-
+    const tabFiltered = services.filter((srv) => {
       const matchTab =
         serviceFilterTab === 'all' ||
         String(srv.category_id) === String(serviceFilterTab) ||
         String(srv.category?.id) === String(serviceFilterTab);
-
-      return matchKeyword && matchTab;
+      return matchTab;
     });
-  }, [services, serviceSearch, serviceFilterTab]);
+    return filterAndSortCatalog(tabFiltered, bookingDeviceCtx, {
+      onlyCompatibleType: onlyMatchDeviceServices && Boolean(bookingDeviceCtx.deviceType),
+      searchKeyword: serviceSearch,
+      hideTestItems: true,
+    });
+  }, [services, serviceSearch, serviceFilterTab, bookingDeviceCtx, onlyMatchDeviceServices]);
 
   const presetDates = useMemo(() => {
     const list = [];
@@ -346,7 +390,7 @@ export const BookingPage = () => {
     for (let i = 0; i < 4; i++) {
       const d = new Date();
       d.setDate(d.getDate() + i);
-      const iso = d.toISOString().split('T')[0];
+      const iso = formatLocalDateIso(d);
       const label = i === 0 ? 'Hôm nay' : i === 1 ? 'Ngày mai' : i === 2 ? 'Ngày kia' : days[d.getDay()];
       const dayFormatted = `${d.getDate()}/${d.getMonth() + 1}`;
       list.push({ iso, label, dayFormatted });
@@ -414,7 +458,7 @@ export const BookingPage = () => {
       toast.success('Đặt lịch tiếp nhận máy thành công!');
     } catch (err) {
       console.error(err);
-      toast.error(err.response?.data?.message || err.message || 'Không thể tạo đơn đặt lịch. Vui lòng thử lại', { duration: 6000 });
+      toast.error(getApiErrorMessage(err, 'Không thể tạo đơn đặt lịch. Vui lòng thử lại'), { duration: 6000 });
     } finally {
       setSubmitting(false);
     }
@@ -450,7 +494,7 @@ export const BookingPage = () => {
                   </div>
                   <div>
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-300">
-                      RepairFlow Service
+                      FixMate Service
                     </span>
                     <h2 className="text-lg sm:text-xl font-bold text-white">Phiếu Tiếp Nhận Điện Tử</h2>
                   </div>
@@ -527,12 +571,12 @@ export const BookingPage = () => {
                     <div className="flex justify-between">
                       <span>Hình thức:</span>
                       <span className="text-slate-800 font-semibold">
-                        {receiveMethod === 'home_pickup' ? 'Giao nhận tại nhà' : 'Tại cửa hàng'}
+                        {receiveMethod === 'at_home' ? 'Giao nhận tại nhà' : 'Tại cửa hàng'}
                       </span>
                     </div>
                     <div className="flex justify-between">
                       <span>Ngày hẹn:</span>
-                      <span className="text-slate-800 font-semibold">{appointmentDate}</span>
+                      <span className="text-slate-800 font-semibold">{formatDate(appointmentDate)}</span>
                     </div>
                     <div className="flex justify-between">
                       <span>Khung giờ:</span>
@@ -651,7 +695,7 @@ export const BookingPage = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 bg-subtle-grid pb-20">
+    <div className="min-h-screen bg-slate-50 bg-subtle-grid pb-24">
       {/* ── Breadcrumb Hero Banner (Sleek Tech Gradient) ────────────────────── */}
       <section
         className="relative py-8 sm:py-12 overflow-hidden text-white bg-slate-950"
@@ -890,7 +934,7 @@ export const BookingPage = () => {
                       2. Hãng sản xuất (*)
                     </label>
                     <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                      {brands.map((b) => (
+                      {displayedBrands.map((b) => (
                         <button
                           key={b.id}
                           type="button"
@@ -1050,24 +1094,41 @@ export const BookingPage = () => {
                     </div>
 
                     {/* Category Filter Tabs */}
-                    {serviceCategoriesTabs.length > 2 && (
-                      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-                        {serviceCategoriesTabs.map((tab) => (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => setServiceFilterTab(tab.id)}
-                            className={`px-3 py-1.5 rounded-xl text-xs whitespace-nowrap transition-all border ${
-                              serviceFilterTab === tab.id
-                                ? 'bg-blue-600 border-blue-600 text-white font-semibold shadow-xs'
-                                : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                            }`}
-                          >
-                            {tab.name}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      {serviceCategoriesTabs.length > 2 && (
+                        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+                          {serviceCategoriesTabs.map((tab) => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setServiceFilterTab(tab.id)}
+                              className={`px-3 py-1.5 rounded-xl text-xs whitespace-nowrap transition-all border ${
+                                serviceFilterTab === tab.id
+                                  ? 'bg-blue-600 border-blue-600 text-white font-semibold shadow-xs'
+                                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              {tab.name}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {bookingDeviceCtx.deviceType && (
+                        <button
+                          type="button"
+                          onClick={() => setOnlyMatchDeviceServices((v) => !v)}
+                          className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                            onlyMatchDeviceServices
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                              : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                          }`}
+                        >
+                          {onlyMatchDeviceServices
+                            ? `✓ Đúng loại: ${bookingDeviceCtx.deviceTypeLabel}`
+                            : `Hiện tất cả (${services.length})`}
+                        </button>
+                      )}
+                    </div>
 
                     {/* Services Scroll Container */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
@@ -1122,7 +1183,7 @@ export const BookingPage = () => {
                     </div>
 
                     <div className="flex flex-wrap gap-1.5">
-                      {COMMON_ISSUES.map((issue) => {
+                      {suggestedIssues.map((issue) => {
                         const isSelected = issueDescription.includes(issue);
                         return (
                           <button
@@ -1251,16 +1312,16 @@ export const BookingPage = () => {
                     </div>
 
                     <div
-                      onClick={() => setReceiveMethod('home_pickup')}
+                      onClick={() => setReceiveMethod('at_home')}
                       className={`p-4 rounded-2xl cursor-pointer transition-all border flex items-start gap-3.5 ${
-                        receiveMethod === 'home_pickup'
+                        receiveMethod === 'at_home'
                           ? 'bg-blue-50/80 border-blue-500 text-blue-950 shadow-xs'
                           : 'bg-slate-50 border-slate-200/80 hover:bg-slate-100 text-slate-700'
                       }`}
                     >
                       <div
                         className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                          receiveMethod === 'home_pickup' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-slate-200 text-slate-600'
+                          receiveMethod === 'at_home' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-slate-200 text-slate-600'
                         }`}
                       >
                         <Home className="w-5 h-5" />
@@ -1481,12 +1542,12 @@ export const BookingPage = () => {
 
                     <div className="space-y-1.5">
                       <label className="block text-xs font-semibold text-slate-700">
-                        Địa chỉ {receiveMethod === 'home_pickup' ? '(* nhận máy tận nơi)' : '(tùy chọn)'}
+                        Địa chỉ {receiveMethod === 'at_home' ? '(* nhận máy tận nơi)' : '(tùy chọn)'}
                       </label>
                       <div className="relative">
                         <input
                           type="text"
-                          required={receiveMethod === 'home_pickup'}
+                          required={receiveMethod === 'at_home'}
                           value={address}
                           onChange={(e) => setAddress(e.target.value)}
                           placeholder="Số nhà, đường, phường, quận..."
@@ -1501,7 +1562,7 @@ export const BookingPage = () => {
                   <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5 text-xs">
                     <div className="font-semibold text-slate-900 border-b border-slate-200/70 pb-2 flex items-center justify-between">
                       <span>Tóm Tắt Phiếu Hẹn:</span>
-                      <span className="text-blue-600 font-semibold">{appointmentSlot} • {appointmentDate}</span>
+                      <span className="text-blue-600 font-semibold">{appointmentSlot} • {formatDate(appointmentDate)}</span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-600 font-normal">
                       <div>
@@ -1511,7 +1572,7 @@ export const BookingPage = () => {
                       <div>
                         <span>Hình thức: </span>
                         <strong className="text-slate-800 font-semibold">
-                          {receiveMethod === 'home_pickup' ? 'Giao nhận tại nhà' : 'Tại cửa hàng'}
+                          {receiveMethod === 'at_home' ? 'Giao nhận tại nhà' : 'Tại cửa hàng'}
                         </strong>
                       </div>
                       <div>
@@ -1649,7 +1710,7 @@ export const BookingPage = () => {
                 <div className="border-t border-slate-100 pt-2.5 space-y-1 text-[11px]">
                   <div className="flex justify-between">
                     <span className="text-slate-500">Thời gian:</span>
-                    <span className="text-slate-800 font-semibold">{appointmentSlot} ({appointmentDate})</span>
+                    <span className="text-slate-800 font-semibold">{appointmentSlot} • {formatDate(appointmentDate)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500">Địa điểm:</span>
@@ -1666,7 +1727,7 @@ export const BookingPage = () => {
               <div className="relative">
                 <img
                   src="/images/hero-workshop-new.jpg"
-                  alt="Đội ngũ kỹ thuật viên RepairFlow"
+                  alt="Đội ngũ kỹ thuật viên FixMate"
                   className="w-full h-32 object-cover object-top"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
@@ -1679,7 +1740,7 @@ export const BookingPage = () => {
 
               <div className="p-4 space-y-2.5 text-xs">
                 <h5 className="font-semibold text-slate-800 text-[11px] uppercase tracking-wider">
-                  Cam Kết Tại RepairFlow
+                  Cam Kết Tại FixMate
                 </h5>
                 <ul className="space-y-1.5 text-slate-600 font-normal">
                   <li className="flex items-start gap-2">

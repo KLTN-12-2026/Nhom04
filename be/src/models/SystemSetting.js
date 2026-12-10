@@ -30,6 +30,8 @@ const SystemSetting = sequelize.define(
   {
     tableName: 'system_settings',
     timestamps: true,
+    createdAt: 'created_at',
+    updatedAt: 'updated_at',
   }
 );
 

@@ -41,6 +41,15 @@ export const TechniciansPage = () => {
     loadData();
   }, []);
 
+  useEffect(() => {
+    if (isAddOpen) {
+      setFullName('');
+      setEmail('');
+      setPhone('');
+      setPassword('');
+    }
+  }, [isAddOpen]);
+
   const loadData = async () => {
     setLoading(true);
     try {
@@ -372,29 +381,37 @@ export const TechniciansPage = () => {
           </>
         }
       >
-        <form onSubmit={handleCreateTech} className="space-y-3">
+        <form onSubmit={handleCreateTech} autoComplete="off" className="space-y-3">
           <Input
             label="Họ và Tên *"
+            name="tech_create_full_name"
+            autoComplete="off"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             placeholder="VD: Nguyễn Văn Kỹ Thuật"
           />
           <Input
             label="Email Đăng Nhập *"
+            name="tech_create_email"
             type="email"
+            autoComplete="new-email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="kythuat@repairsystem.vn"
           />
           <Input
             label="Số Điện Thoại"
+            name="tech_create_phone"
+            autoComplete="off"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="0987654321"
           />
           <Input
             label="Mật Khẩu Ban Đầu *"
+            name="tech_create_password"
             type="password"
+            autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••"

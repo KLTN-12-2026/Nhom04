@@ -32,6 +32,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ordersApi } from '../../api/orders.api';
 import { formatCurrency, formatDateTime, formatDate } from '../../utils/formatters';
 import { PrintOrderVoucherModal } from '../../components/orders/PrintOrderVoucherModal';
+import HandoverSummaryCard from '../../components/orders/HandoverSummaryCard';
 import toast from 'react-hot-toast';
 
 export const OrderTrackingPage = () => {
@@ -315,7 +316,7 @@ export const OrderTrackingPage = () => {
                     </span>
                   )}
 
-                  {activeOrder.passcode && (
+                  {(activeOrder.has_passcode || activeOrder.passcode) && (
                     <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200/80 text-[11px] font-medium inline-flex items-center gap-1">
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                       <span>Mật khẩu: Đã bàn giao</span>
@@ -458,7 +459,7 @@ export const OrderTrackingPage = () => {
                           {activeOrder.technician.full_name}
                         </div>
                         <p className="text-xs text-blue-600 font-medium mt-0.5">
-                          {activeOrder.technician.specialty || 'Chuyên viên kỹ thuật RepairFlow (ESD Certified)'}
+                          {activeOrder.technician.specialty || 'Chuyên viên kỹ thuật FixMate (ESD Certified)'}
                         </p>
                         <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500">
                           <span className="inline-flex items-center gap-1 text-emerald-600 font-semibold">
@@ -550,7 +551,11 @@ export const OrderTrackingPage = () => {
                         <div className="flex justify-between pt-1 border-t border-slate-100 text-slate-500">
                           <span>Trạng thái thanh toán:</span>
                           <span className="font-bold text-slate-800 uppercase">
-                            {activeOrder.payment_status === 'paid' ? '✓ Đã thanh toán đủ' : activeOrder.payment_status === 'deposit' ? 'Đã tạm ứng' : 'Chưa thanh toán'}
+                            {activeOrder.payment_status === 'paid'
+                              ? '✓ Đã thanh toán đủ'
+                              : (activeOrder.payment_status === 'partially_paid' || activeOrder.payment_status === 'deposit')
+                              ? 'Đã cọc / Tạm ứng'
+                              : 'Chưa thanh toán'}
                           </span>
                         </div>
                       )}
@@ -577,6 +582,11 @@ export const OrderTrackingPage = () => {
                 </div>
               </div>
             </div>
+
+            {/* Biên bản Bàn giao & Nghiệm thu (hiển thị khi đơn đã bàn giao hoặc có ghi nhận người nhận) */}
+            {(activeOrder.status_id === 7 || activeOrder.handover_receiver_name || activeOrder.handover_notes) && (
+              <HandoverSummaryCard order={activeOrder} currentUser={user} />
+            )}
 
             {/* BẢNG KIỂM TRA CHẤT LƯỢNG NGHIỆM THU KCS */}
             <div className="p-5 rounded-3xl bg-slate-50/80 space-y-3 text-xs">
@@ -655,7 +665,7 @@ export const OrderTrackingPage = () => {
                       Thẻ Bảo Hành Điện Tử Đã Kích Hoạt ({activeOrder.warranty_period_months || 6} tháng)
                     </h4>
                     <p className="text-xs text-emerald-800 mt-0.5">
-                      Thiết bị được bảo hành 1 đổi 1 linh kiện thay thế trên toàn hệ thống trung tâm RepairFlow.
+                      Thiết bị được bảo hành 1 đổi 1 linh kiện thay thế trên toàn hệ thống trung tâm FixMate.
                     </p>
                   </div>
                 </div>
@@ -710,7 +720,7 @@ export const OrderTrackingPage = () => {
               <div className="h-48 sm:h-52 overflow-hidden relative bg-slate-100">
                 <img
                   src="/images/store-counter-new.jpg"
-                  alt="Quầy tiếp nhận RepairFlow"
+                  alt="Quầy tiếp nhận FixMate"
                   className="w-full h-full object-cover object-top"
                 />
                 <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[10px] font-bold">

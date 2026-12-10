@@ -5,7 +5,7 @@ import StatusBadge from '../common/StatusBadge';
 import OrderStatusTimeline from './OrderStatusTimeline';
 import OrderAttachmentsManager from '../common/OrderAttachmentsManager';
 import { ordersApi } from '../../api/orders.api';
-import { formatCurrency, formatDateTime } from '../../utils/formatters';
+import { formatCurrency, formatDateTime, formatDeviceDisplayName } from '../../utils/formatters';
 import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
 import {
@@ -43,6 +43,8 @@ import {
   Layers,
 } from 'lucide-react';
 import PrintOrderVoucherModal from './PrintOrderVoucherModal';
+import HandoverModal from './HandoverModal';
+import HandoverSummaryCard from './HandoverSummaryCard';
 
 export const OrderDetailModal = ({
   isOpen,
@@ -53,19 +55,20 @@ export const OrderDetailModal = ({
   onOpenPrint,
   onRefresh,
 }) => {
-  const { role } = useAuth();
+  const { role, user } = useAuth();
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [actionLoading, setActionLoading] = useState(false);
   const [activeModalTab, setActiveModalTab] = useState('INFO'); // 'INFO' | 'CHECKLIST' | 'WARRANTY' | 'ATTACHMENTS'
   const [showPasscode, setShowPasscode] = useState(false);
   const [isPrintOpen, setIsPrintOpen] = useState(false);
+  const [showDeliverModal, setShowDeliverModal] = useState(false);
 
   useEffect(() => {
     if (isOpen && orderId) {
       loadOrderDetail();
       setActiveModalTab('INFO');
       setShowPasscode(false);
+      setShowDeliverModal(false);
     }
   }, [isOpen, orderId]);
 
@@ -81,26 +84,8 @@ export const OrderDetailModal = ({
     }
   };
 
-  const handleDeliver = async () => {
-    const receiver = window.prompt('Nhập tên người nhận máy khi bàn giao:', order?.handover_receiver_name || order?.Customer?.full_name || 'Khách hàng');
-    if (receiver === null) return; // User cancelled
-    
-    setActionLoading(true);
-    try {
-      await ordersApi.deliverOrder(order.id, {
-        note: 'Đã bàn giao thiết bị cho khách và hoàn tất thanh toán',
-        handover_receiver_name: receiver,
-        handover_notes: 'Khách hàng kiểm tra các chức năng hoạt động tốt, nhận đủ phụ kiện và đồng ý nghiệm thu.',
-        payment_status: 'paid',
-      });
-      toast.success('Bàn giao thiết bị và cập nhật hồ sơ thành công!');
-      loadOrderDetail();
-      onRefresh?.();
-    } catch (err) {
-      toast.error(err.message || 'Lỗi khi bàn giao');
-    } finally {
-      setActionLoading(false);
-    }
+  const openDeliverModal = () => {
+    setShowDeliverModal(true);
   };
 
   const copyToClipboard = (text, label) => {
@@ -137,13 +122,17 @@ export const OrderDetailModal = ({
   const remainingCost = Math.max(0, (order?.total_cost || 0) - (order?.deposit_amount || 0));
 
   const powerStatusMap = {
+    on: { label: 'Còn nguồn hoạt động', color: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
     good: { label: 'Còn nguồn hoạt động', color: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
     bootloop: { label: 'Treo Logo / Bootloop', color: 'text-amber-700 bg-amber-50 border-amber-200' },
     no_power: { label: 'Mất nguồn hoàn toàn', color: 'text-rose-700 bg-rose-50 border-rose-200' },
+    off: { label: 'Mất nguồn hoàn toàn', color: 'text-rose-700 bg-rose-50 border-rose-200' },
+    dead: { label: 'Mất nguồn hoàn toàn', color: 'text-rose-700 bg-rose-50 border-rose-200' },
     intermittent: { label: 'Nguồn chập chờn', color: 'text-purple-700 bg-purple-50 border-purple-200' },
   };
 
-  const powerInfo = powerStatusMap[order?.power_status] || {
+  const powerKey = String(order?.power_status || '').trim().toLowerCase();
+  const powerInfo = powerStatusMap[powerKey] || {
     label: order?.power_status || 'Còn nguồn hoạt động',
     color: 'text-slate-700 bg-slate-50 border-slate-200',
   };
@@ -162,9 +151,12 @@ export const OrderDetailModal = ({
   }
 
   return (
+    <>
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={() => {
+        if (!showDeliverModal) onClose();
+      }}
       maxWidth="max-w-4xl"
       title={`Hồ Sơ Phiếu Sửa Chữa #${order?.order_code || order?.id || '...'}`}
       description="Quy trình sửa chữa toàn diện: Cấu hình phần cứng, chẩn đoán KTV, kiểm định KCS, bóc tách chi phí & bàn giao nghiệm thu"
@@ -190,34 +182,37 @@ export const OrderDetailModal = ({
               In Phiếu Dịch Vụ
             </Button>
 
-            {role === 'Admin' && order?.status_id === 1 && (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => onOpenAssign?.(order)}
-                icon={UserCheck}
-              >
-                Gán Kỹ Thuật Viên
-              </Button>
-            )}
+            {(role === 'Admin' || role === 'Technician') &&
+              onOpenAssign &&
+              order?.status_id === 1 && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => onOpenAssign?.(order)}
+                  icon={UserCheck}
+                >
+                  Gán Kỹ Thuật Viên
+                </Button>
+              )}
 
-            {role === 'Technician' && [2, 3, 4, 5].includes(order?.status_id) && (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => onOpenProcess?.(order)}
-                icon={Wrench}
-              >
-                Cập Nhật Kỹ Thuật & KCS
-              </Button>
-            )}
+            {(role === 'Admin' || role === 'Technician') &&
+              onOpenProcess &&
+              [1, 2, 3, 4, 5].includes(order?.status_id) && (
+                <Button
+                  variant={order?.status_id === 1 && role === 'Admin' ? 'secondary' : 'primary'}
+                  size="sm"
+                  onClick={() => onOpenProcess?.(order)}
+                  icon={Wrench}
+                >
+                  Xử lý & Báo giá KCS
+                </Button>
+              )}
 
-            {order?.status_id === 6 && (
+            {(role === 'Admin' || role === 'Technician') && order?.status_id === 6 && (
               <Button
                 variant="success"
                 size="sm"
-                onClick={handleDeliver}
-                loading={actionLoading}
+                onClick={openDeliverModal}
                 icon={CheckCircle2}
               >
                 Bàn Giao & Nghiệm Thu
@@ -297,7 +292,7 @@ export const OrderDetailModal = ({
               { id: 'INFO', label: 'Thông tin & Tiến độ', icon: ClipboardList },
               { id: 'CHECKLIST', label: 'Chẩn đoán & KCS', icon: CheckSquare },
               { id: 'WARRANTY', label: 'Bảo hành & Chi phí', icon: ShieldCheck },
-              { id: 'ATTACHMENTS', label: 'Hồ sơ ảnh', icon: Camera },
+              { id: 'ATTACHMENTS', label: 'Bàn giao & Ảnh', icon: Camera },
             ].map((tab) => {
               const Icon = tab.icon;
               return (
@@ -332,6 +327,31 @@ export const OrderDetailModal = ({
                 />
               </div>
 
+              {(order.status_id === 7 || order.handover_receiver_name) && (
+                <div className="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 text-emerald-900">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>
+                      Đã bàn giao cho{' '}
+                      <strong>
+                        {order.handover_receiver_name ||
+                          order.Customer?.full_name ||
+                          order.customer?.full_name ||
+                          'Khách hàng'}
+                      </strong>
+                      {order.handover_datetime ? ` lúc ${formatDateTime(order.handover_datetime)}` : ''}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveModalTab('ATTACHMENTS')}
+                    className="text-[11px] font-bold text-emerald-700 hover:text-emerald-900 underline"
+                  >
+                    Xem biên bản bàn giao →
+                  </button>
+                </div>
+              )}
+
               {/* Info Grid: Khách hàng & Cấu hình thiết bị */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* Customer & Detailed Hardware Specs */}
@@ -364,7 +384,10 @@ export const OrderDetailModal = ({
                     <div className="flex justify-between">
                       <span className="text-slate-400">Dòng máy: </span>
                       <span className="font-bold text-slate-800">
-                        {order.device?.brand?.brand_name || order.CustomerDevice?.brand || ''} {order.device?.model_name || order.CustomerDevice?.device_name || 'Thiết bị'}
+                        {formatDeviceDisplayName(
+                          order.device?.brand?.brand_name || order.CustomerDevice?.brand,
+                          order.device?.model_name || order.CustomerDevice?.device_name
+                        )}
                       </span>
                     </div>
 
@@ -878,55 +901,33 @@ export const OrderDetailModal = ({
           {/* TAB 4: BÀN GIAO & HỒ SƠ ẢNH */}
           {activeModalTab === 'ATTACHMENTS' && (
             <div className="space-y-4">
-              {/* Thông tin bàn giao nghiệm thu & Dặn dò khách hàng */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <div className="p-4 bg-white rounded-xl border border-slate-200 space-y-2">
-                  <span className="font-bold text-slate-700 block pb-1 border-b border-slate-100 flex items-center gap-1.5">
-                    <Truck className="w-4 h-4 text-blue-600" />
-                    Biên Bản Nghiệm Thu Bàn Giao
-                  </span>
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Người nhận máy:</span>
-                      <span className="font-bold text-slate-800">
-                        {order.handover_receiver_name || order.Customer?.full_name || 'Khách hàng'}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Thời điểm bàn giao:</span>
-                      <span className="font-mono text-slate-700">
-                        {order.handover_datetime ? formatDateTime(order.handover_datetime) : (order.status_id === 7 ? 'Đã hoàn tất' : 'Chờ khách đến nhận')}
-                      </span>
-                    </div>
-                    <div className="pt-1">
-                      <span className="text-slate-400 block mb-1">Ghi chú bàn giao:</span>
-                      <p className="text-slate-600 leading-relaxed bg-slate-50 p-2.5 rounded-lg border border-slate-100">
-                        {order.handover_notes || 'Khách hàng đã kiểm tra đầy đủ các chức năng và nhận đủ máy cùng phụ kiện.'}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-4 bg-white rounded-xl border border-slate-200 space-y-2">
-                  <span className="font-bold text-slate-700 block pb-1 border-b border-slate-100 flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-emerald-600" />
-                    Lời Dặn Dò Kỹ Thuật Sau Sửa Chữa
-                  </span>
-                  <div className="p-3 bg-emerald-50/60 rounded-lg border border-emerald-100 text-emerald-900 leading-relaxed font-medium min-h-[120px]">
-                    {order.after_repair_advice || 'Quý khách vui lòng sạc bằng củ sạc chính hãng, không để máy ở nơi nhiệt độ cao hoặc ẩm ướt. Giữ gìn tem vỡ niêm phong để được hưởng trọn vẹn chính sách bảo hành.'}
-                  </div>
-                </div>
-              </div>
+              <HandoverSummaryCard order={order} currentUser={user} />
 
               {/* Album ảnh & tài liệu đính kèm */}
               <div className="p-1">
-                <OrderAttachmentsManager orderId={order.id} readOnly={false} />
+                <OrderAttachmentsManager
+                  orderId={order.id}
+                  order={order}
+                  readOnly={role !== 'Admin' && role !== 'Technician'}
+                />
               </div>
             </div>
           )}
         </div>
       )}
     </Modal>
+
+    <HandoverModal
+      isOpen={showDeliverModal}
+      onClose={() => setShowDeliverModal(false)}
+      order={order}
+      currentUser={user}
+      onSuccess={() => {
+        loadOrderDetail();
+        onRefresh?.();
+      }}
+    />
+    </>
   );
 };
 

@@ -5,7 +5,13 @@ import Input, { Select } from '../common/Input';
 import { ordersApi } from '../../api/orders.api';
 import { inventoryApi } from '../../api/inventory.api';
 import { servicesApi } from '../../api/services.api';
-import { formatCurrency } from '../../utils/formatters';
+import { formatCurrency, formatDeviceDisplayName, getApiErrorMessage } from '../../utils/formatters';
+import {
+  resolveDeviceContext,
+  filterAndSortCatalog,
+  getQuickDiagnosisForDevice,
+  getPartCategoryOptionsForDevice,
+} from '../../utils/deviceCatalogFilter';
 import toast from 'react-hot-toast';
 import {
   Wrench,
@@ -14,17 +20,21 @@ import {
   CheckCircle,
   Calculator,
   RefreshCw,
-  Info,
   Trash2,
   Plus,
-  Zap,
   CheckCheck,
-  ShieldCheck,
   RotateCcw,
-  Sparkles,
+  Search,
+  AlertTriangle,
 } from 'lucide-react';
 
-// ─── Helper: tính lại chi phí từ items có trong phiếu ───────────────────────
+// ─── Helper: chuẩn hóa chuỗi tiền tệ VNĐ dạng số nguyên (tránh "0.00" -> "0,00") ─
+const toIntCostStr = (val) => {
+  const num = Math.round(Number(val) || 0);
+  return String(Math.max(0, num));
+};
+
+// ─── Helper: tính lại chi phí từ items có trong phiếu (giữ nguyên giảm giá & VAT) ──
 const recalcCostsFromOrder = (orderData) => {
   if (!orderData) return { partsTotal: 0, servicesTotal: 0, grandTotal: 0 };
 
@@ -39,10 +49,15 @@ const recalcCostsFromOrder = (orderData) => {
     return sum + price;
   }, 0);
 
+  const discount = Math.max(0, parseFloat(orderData.discount_amount || 0));
+  const vatPercent = Math.max(0, parseFloat(orderData.vat_tax_percent || 0));
+  const taxable = Math.max(0, partsTotal + servicesTotal - discount);
+  const grandTotal = Math.round(taxable * (1 + vatPercent / 100));
+
   return {
     partsTotal,
     servicesTotal,
-    grandTotal: partsTotal + servicesTotal,
+    grandTotal,
   };
 };
 
@@ -75,6 +90,10 @@ export const TaskProcessModal = ({
   const [selectedPartId, setSelectedPartId] = useState('');
   const [partQty, setPartQty] = useState(1);
   const [selectedServiceId, setSelectedServiceId] = useState('');
+  const [filterByDevice, setFilterByDevice] = useState(true);
+  const [onlyMatchingBrand, setOnlyMatchingBrand] = useState(false);
+  const [partCategoryFilter, setPartCategoryFilter] = useState('all');
+  const [catalogSearch, setCatalogSearch] = useState('');
 
   // Complete tab state
   const [finalCost, setFinalCost] = useState('');
@@ -94,16 +113,13 @@ export const TaskProcessModal = ({
     biometrics: true,
   });
 
-  // Gợi ý chẩn đoán & phương án nhanh (1-click, không cần gõ tay)
-  const quickDiagnosisList = [
-    { label: '⚡ Hỏng IC sạc / Không sạc', diag: 'Hỏng cụm chân sạc hoặc chạm IC sạc nguồn, sạc không vào điện', method: 'Thay chân sạc zin bóc máy, đo kiểm tra đường áp sạc VBUS' },
-    { label: '📱 Sọc màn / Liệt cảm ứng', diag: 'Màn hình bị sọc chỉ, đốm mực, liệt cảm ứng một phần', method: 'Thay màn hình zin mới 100%, test cảm ứng đa điểm' },
-    { label: '🔋 Chai pin / Phồng pin', diag: 'Pin chai phù nắp lưng, dung lượng thực dưới 75%, hay sập nguồn', method: 'Thay pin dung lượng chuẩn mới, kiểm tra dòng sạc xả ổn định' },
-    { label: '🔌 Mất nguồn / Chập Vbatt', diag: 'Máy sập nguồn hoàn toàn, kẹp nguồn ăn dòng cao chạm Vbatt', method: 'Soi nhiệt dò tụ chạm trên bo mạch, câu lại đường mạch nguồn' },
-    { label: '📷 Camera rung / Mờ', diag: 'Cụm camera sau bị rung giật, không lấy nét, đốm ống kính', method: 'Thay thế cụm camera chính hãng, vệ sinh lăng kính' },
-    { label: '💧 Rơi nước / Ẩm bo mạch', diag: 'Thiết bị vào nước rỉ sét chân linh kiện, chập phím bấm', method: 'Vệ sinh sấy khô sóng siêu âm toàn bộ mainboard, xử lý oxi hóa' },
-    { label: '🔊 Loa trong / Loa ngoài rè', diag: 'Màng loa bị rách hoặc bám bụi dày, âm thanh rè nhỏ', method: 'Thay thế màng loa mới và vệ sinh lưới thoát âm' },
-  ];
+  const deviceCtx = useMemo(() => resolveDeviceContext(order), [order]);
+
+  // Gợi ý chẩn đoán & phương án nhanh (1-click, tự khớp theo Điện thoại / Laptop / PC)
+  const quickDiagnosisList = useMemo(
+    () => getQuickDiagnosisForDevice(deviceCtx),
+    [deviceCtx]
+  );
 
   const quickProgressNotes = [
     'Đã kiểm tra chẩn đoán xong, báo giá và chờ xác nhận.',
@@ -143,15 +159,15 @@ export const TaskProcessModal = ({
     const hasItems = (o.orderSpareParts?.length || 0) + (o.orderServices?.length || 0) > 0;
 
     if (hasItems && grandTotal > 0) {
-      setPartsCost(String(partsTotal));
-      setLaborCost(String(servicesTotal));
-      setTotalCost(String(grandTotal));
-      setFinalCost(String(grandTotal));
+      setPartsCost(toIntCostStr(partsTotal));
+      setLaborCost(toIntCostStr(servicesTotal));
+      setTotalCost(toIntCostStr(grandTotal));
+      setFinalCost(toIntCostStr(grandTotal));
     } else {
-      setPartsCost(o.parts_cost ? String(o.parts_cost) : '');
-      setLaborCost(o.labor_cost ? String(o.labor_cost) : '');
-      setTotalCost(o.total_cost ? String(o.total_cost) : '');
-      setFinalCost(o.total_cost ? String(o.total_cost) : '');
+      setPartsCost(toIntCostStr(o.parts_cost));
+      setLaborCost(toIntCostStr(o.labor_cost));
+      setTotalCost(toIntCostStr(o.total_cost));
+      setFinalCost(toIntCostStr(o.total_cost));
     }
   }, []);
 
@@ -184,15 +200,15 @@ export const TaskProcessModal = ({
         const hasItems = (data.orderSpareParts?.length || 0) + (data.orderServices?.length || 0) > 0;
 
         if (hasItems && grandTotal > 0) {
-          setPartsCost(String(partsTotal));
-          setLaborCost(String(servicesTotal));
-          setTotalCost(String(grandTotal));
-          setFinalCost(String(grandTotal));
+          setPartsCost(toIntCostStr(partsTotal));
+          setLaborCost(toIntCostStr(servicesTotal));
+          setTotalCost(toIntCostStr(grandTotal));
+          setFinalCost(toIntCostStr(grandTotal));
         } else {
-          setPartsCost(data.parts_cost ? String(data.parts_cost) : '0');
-          setLaborCost(data.labor_cost ? String(data.labor_cost) : '0');
-          setTotalCost(data.total_cost ? String(data.total_cost) : '0');
-          setFinalCost(data.total_cost ? String(data.total_cost) : '0');
+          setPartsCost(toIntCostStr(data.parts_cost));
+          setLaborCost(toIntCostStr(data.labor_cost));
+          setTotalCost(toIntCostStr(data.total_cost));
+          setFinalCost(toIntCostStr(data.total_cost));
         }
       }
     } catch (err) {
@@ -203,6 +219,14 @@ export const TaskProcessModal = ({
   // Chỉ kích hoạt khi mở modal hoặc ID đơn thay đổi — KHÔNG reset khi propOrder thay đổi object reference!
   useEffect(() => {
     if (isOpen && targetOrderId) {
+      setActiveTab('process');
+      setFilterByDevice(true);
+      setOnlyMatchingBrand(false);
+      setPartCategoryFilter('all');
+      setCatalogSearch('');
+      setSelectedPartId('');
+      setSelectedServiceId('');
+      setPartQty(1);
       loadPartsAndServices();
 
       if (propOrder) {
@@ -233,7 +257,7 @@ export const TaskProcessModal = ({
       await reloadOrderDetail();
       onSuccess?.();
     } catch (err) {
-      toast.error(err.message || 'Không thể tiếp nhận');
+      toast.error(getApiErrorMessage(err, 'Không thể tiếp nhận'));
     } finally {
       setSubmitting(false);
     }
@@ -246,8 +270,9 @@ export const TaskProcessModal = ({
       toast.error('Vui lòng chọn linh kiện');
       return;
     }
+    const parsedQty = Math.max(1, parseInt(qty, 10) || 1);
     const partObj = spareParts.find((p) => String(p.id) === String(pId));
-    if (partObj && partObj.stock_quantity < Number(qty)) {
+    if (partObj && partObj.stock_quantity < parsedQty) {
       toast.error(`Kho chỉ còn ${partObj.stock_quantity} cái`);
       return;
     }
@@ -255,7 +280,7 @@ export const TaskProcessModal = ({
     setItemActionLoading(true);
     try {
       await ordersApi.addItems(order.id, {
-        spare_parts: [{ spare_part_id: pId, quantity: Number(qty) }],
+        spare_parts: [{ spare_part_id: pId, quantity: parsedQty }],
       });
       toast.success(`Đã thêm linh kiện "${partObj?.part_name || ''}"! Giá đã nhảy vào Báo giá.`);
       setSelectedPartId('');
@@ -266,7 +291,7 @@ export const TaskProcessModal = ({
       await loadPartsAndServices();
       onSuccess?.(); // Cập nhật ngầm danh sách ngoài
     } catch (err) {
-      toast.error(err.message || 'Lỗi khi thêm linh kiện');
+      toast.error(getApiErrorMessage(err, 'Lỗi khi thêm linh kiện'));
     } finally {
       setItemActionLoading(false);
     }
@@ -302,7 +327,7 @@ export const TaskProcessModal = ({
       await reloadOrderDetail();
       onSuccess?.();
     } catch (err) {
-      toast.error(err.message || 'Lỗi khi thêm dịch vụ');
+      toast.error(getApiErrorMessage(err, 'Lỗi khi thêm dịch vụ'));
     } finally {
       setItemActionLoading(false);
     }
@@ -317,7 +342,7 @@ export const TaskProcessModal = ({
       await reloadOrderDetail();
       onSuccess?.();
     } catch (err) {
-      toast.error(err.message || 'Lỗi khi xóa dịch vụ');
+      toast.error(getApiErrorMessage(err, 'Lỗi khi xóa dịch vụ'));
     } finally {
       setItemActionLoading(false);
     }
@@ -333,7 +358,7 @@ export const TaskProcessModal = ({
       await loadPartsAndServices();
       onSuccess?.();
     } catch (err) {
-      toast.error(err.message || 'Lỗi khi xóa linh kiện');
+      toast.error(getApiErrorMessage(err, 'Lỗi khi xóa linh kiện'));
     } finally {
       setItemActionLoading(false);
     }
@@ -344,18 +369,18 @@ export const TaskProcessModal = ({
     setLaborCost(val);
     const lab = parseFloat(val) || 0;
     const par = parseFloat(partsCost) || 0;
-    const total = lab + par;
-    setTotalCost(String(total));
-    setFinalCost(String(total));
+    const totalStr = toIntCostStr(lab + par);
+    setTotalCost(totalStr);
+    setFinalCost(totalStr);
   };
 
   const handlePartsCostChange = (val) => {
     setPartsCost(val);
     const lab = parseFloat(laborCost) || 0;
     const par = parseFloat(val) || 0;
-    const total = lab + par;
-    setTotalCost(String(total));
-    setFinalCost(String(total));
+    const totalStr = toIntCostStr(lab + par);
+    setTotalCost(totalStr);
+    setFinalCost(totalStr);
   };
 
   const handleTotalCostChange = (val) => {
@@ -366,10 +391,10 @@ export const TaskProcessModal = ({
   // Khôi phục giá tiền chuẩn từ danh sách linh kiện + dịch vụ
   const handleResetToComputedCosts = () => {
     const { partsTotal, servicesTotal, grandTotal } = recalcCostsFromOrder(order);
-    setPartsCost(String(partsTotal));
-    setLaborCost(String(servicesTotal));
-    setTotalCost(String(grandTotal));
-    setFinalCost(String(grandTotal));
+    setPartsCost(toIntCostStr(partsTotal));
+    setLaborCost(toIntCostStr(servicesTotal));
+    setTotalCost(toIntCostStr(grandTotal));
+    setFinalCost(toIntCostStr(grandTotal));
     toast.success('Đã khôi phục chi phí tính chuẩn từ linh kiện & dịch vụ!');
   };
 
@@ -407,7 +432,7 @@ export const TaskProcessModal = ({
       onSuccess?.();
       onClose();
     } catch (err) {
-      toast.error(err.message || 'Lỗi cập nhật tiến độ');
+      toast.error(getApiErrorMessage(err, 'Lỗi cập nhật tiến độ'));
     } finally {
       setSubmitting(false);
     }
@@ -434,7 +459,7 @@ export const TaskProcessModal = ({
       onSuccess?.();
       onClose();
     } catch (err) {
-      toast.error(err.message || 'Lỗi khi hoàn thành đơn');
+      toast.error(getApiErrorMessage(err, 'Lỗi khi hoàn thành đơn'));
     } finally {
       setSubmitting(false);
     }
@@ -461,16 +486,41 @@ export const TaskProcessModal = ({
     toast.success('Đã xác nhận đạt tất cả 8 hạng mục KCS!');
   };
 
-  const qcItems = [
-    { key: 'touch_screen', label: 'Cảm ứng nhạy & mượt toàn màn hình' },
-    { key: 'display_quality', label: 'Màn hình không sọc, không điểm chết' },
-    { key: 'charging', label: 'Chân sạc nhận sạc nhanh & ổn định' },
-    { key: 'front_camera', label: 'Camera trước nét, lấy nét chuẩn' },
-    { key: 'rear_camera', label: 'Camera sau & đèn Flash bình thường' },
-    { key: 'speaker_mic', label: 'Loa ngoài, loa trong & Mic rõ ràng' },
-    { key: 'wifi_bluetooth', label: 'Sóng Wifi, Bluetooth, 4G/5G tốt' },
-    { key: 'biometrics', label: 'Face ID / Cảm biến vân tay hoạt động' },
-  ];
+  const isPcOrLaptop = deviceCtx.deviceType === 'laptop' || deviceCtx.deviceType === 'pc';
+  const qcItems = useMemo(
+    () => [
+      {
+        key: 'touch_screen',
+        label: isPcOrLaptop
+          ? 'Bàn phím, Touchpad / Cổng USB ổn định'
+          : 'Cảm ứng nhạy & mượt toàn màn hình',
+      },
+      { key: 'display_quality', label: 'Màn hình không sọc, không điểm chết' },
+      {
+        key: 'charging',
+        label: isPcOrLaptop
+          ? 'Nguồn sạc / Nhiệt độ tản nhiệt ổn định'
+          : 'Chân sạc nhận sạc nhanh & ổn định',
+      },
+      {
+        key: 'front_camera',
+        label: isPcOrLaptop ? 'Webcam & Mic đàm thoại rõ nét' : 'Camera trước nét, lấy nét chuẩn',
+      },
+      {
+        key: 'rear_camera',
+        label: isPcOrLaptop ? 'Quạt tản nhiệt chạy êm, không quá nhiệt' : 'Camera sau & đèn Flash bình thường',
+      },
+      { key: 'speaker_mic', label: 'Loa ngoài, loa trong & Mic rõ ràng' },
+      { key: 'wifi_bluetooth', label: 'Kết nối Wifi, Bluetooth ổn định' },
+      {
+        key: 'biometrics',
+        label: isPcOrLaptop
+          ? 'Cảm biến vân tay / Khởi động hệ thống nhanh'
+          : 'Face ID / Cảm biến vân tay hoạt động',
+      },
+    ],
+    [isPcOrLaptop]
+  );
 
   const totalItemsCount = useMemo(() => {
     return (order?.orderSpareParts?.length || 0) + (order?.orderServices?.length || 0);
@@ -479,6 +529,61 @@ export const TaskProcessModal = ({
   const costsSummary = useMemo(() => {
     return recalcCostsFromOrder(order);
   }, [order]);
+
+  const isReadOnlyClosedOrder = [7, 8].includes(Number(order?.status_id));
+
+  // Tập danh mục linh kiện phù hợp với loại thiết bị (ẩn nhóm không liên quan / rỗng khi đang lọc theo thiết bị)
+  const typeScopedParts = useMemo(
+    () =>
+      filterAndSortCatalog(spareParts, deviceCtx, {
+        onlyCompatibleType: filterByDevice && Boolean(deviceCtx.deviceType),
+        onlyMatchingBrand,
+        hideTestItems: true,
+      }),
+    [spareParts, deviceCtx, filterByDevice, onlyMatchingBrand]
+  );
+
+  const partCategoryOptions = useMemo(() => {
+    const rawOptions = getPartCategoryOptionsForDevice(
+      filterByDevice ? deviceCtx.deviceType : null,
+      typeScopedParts
+    );
+    return rawOptions.filter((opt) => opt.id === 'all' || opt.count > 0);
+  }, [filterByDevice, deviceCtx.deviceType, typeScopedParts]);
+
+  // Nếu đổi loại thiết bị / bỏ lọc mà tab nhóm cũ không còn tồn tại thì reset về 'all'
+  useEffect(() => {
+    if (
+      partCategoryFilter !== 'all' &&
+      !partCategoryOptions.some((o) => o.id === partCategoryFilter)
+    ) {
+      setPartCategoryFilter('all');
+    }
+  }, [partCategoryFilter, partCategoryOptions]);
+
+  const displayedServices = useMemo(
+    () =>
+      filterAndSortCatalog(services, deviceCtx, {
+        onlyCompatibleType: filterByDevice && Boolean(deviceCtx.deviceType),
+        onlyMatchingBrand,
+        partCategory: partCategoryFilter,
+        searchKeyword: catalogSearch,
+        hideTestItems: true,
+      }),
+    [services, deviceCtx, filterByDevice, onlyMatchingBrand, partCategoryFilter, catalogSearch]
+  );
+
+  const displayedParts = useMemo(
+    () =>
+      filterAndSortCatalog(spareParts, deviceCtx, {
+        onlyCompatibleType: filterByDevice && Boolean(deviceCtx.deviceType),
+        onlyMatchingBrand,
+        partCategory: partCategoryFilter,
+        searchKeyword: catalogSearch,
+        hideTestItems: true,
+      }),
+    [spareParts, deviceCtx, filterByDevice, onlyMatchingBrand, partCategoryFilter, catalogSearch]
+  );
 
   // Selected Part and Service preview objects
   const currentSelectedPart = useMemo(() => {
@@ -489,13 +594,202 @@ export const TaskProcessModal = ({
     return services.find((s) => String(s.id) === String(selectedServiceId));
   }, [services, selectedServiceId]);
 
+  const modalDeviceLabel = formatDeviceDisplayName(
+    deviceCtx.brandName,
+    deviceCtx.modelName,
+    'Thiết bị'
+  );
+
+  const renderCatalogFilterControls = () => (
+    <div className="space-y-2">
+      {/* Hàng 1: Toggle đúng loại thiết bị + Cùng hãng + Tìm kiếm nhanh */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {deviceCtx.deviceType && (
+            <button
+              type="button"
+              onClick={() => {
+                setFilterByDevice((v) => !v);
+                setPartCategoryFilter('all');
+              }}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                filterByDevice
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+              title="Chỉ lấy danh mục linh kiện & dịch vụ tương thích với thiết bị này"
+            >
+              {filterByDevice
+                ? `✓ Đúng loại: ${deviceCtx.deviceTypeLabel} (${displayedParts.length} LK / ${displayedServices.length} DV)`
+                : `Toàn kho (${spareParts.length} LK) • Bấm lọc ${deviceCtx.deviceTypeLabel}`}
+            </button>
+          )}
+
+          {deviceCtx.brandName && (
+            <button
+              type="button"
+              onClick={() => setOnlyMatchingBrand((v) => !v)}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                onlyMatchingBrand
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+              }`}
+              title={`Ưu tiên riêng linh kiện hãng ${deviceCtx.brandName}`}
+            >
+              {onlyMatchingBrand ? `✓ Hãng ${deviceCtx.brandName}` : `Cùng hãng ${deviceCtx.brandName}`}
+            </button>
+          )}
+        </div>
+
+        <div className="relative w-full sm:w-64">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={catalogSearch}
+            onChange={(e) => setCatalogSearch(e.target.value)}
+            placeholder="Tìm nhanh linh kiện, mã, dịch vụ..."
+            className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 placeholder-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+          />
+          {catalogSearch && (
+            <button
+              type="button"
+              onClick={() => setCatalogSearch('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 hover:text-slate-700"
+              title="Xóa từ khóa tìm kiếm"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Hàng 2: Chip phân nhóm linh kiện theo thiết bị */}
+      {partCategoryOptions.length > 1 && (
+        <div className="flex items-center gap-1 flex-wrap">
+          {partCategoryOptions.map((cat) => {
+            const active = partCategoryFilter === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setPartCategoryFilter(cat.id)}
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-colors ${
+                  active
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {cat.label}
+                {typeof cat.count === 'number' && (
+                  <span className={`ml-1 font-mono text-[10px] ${active ? 'text-indigo-100' : 'text-slate-400'}`}>
+                    ({cat.count})
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  const shouldShowQuickPickResults =
+    !isReadOnlyClosedOrder && (Boolean(catalogSearch.trim()) || partCategoryFilter !== 'all');
+
+  const renderQuickPickMatches = () => {
+    if (!shouldShowQuickPickResults) return null;
+    const quickParts = displayedParts.slice(0, 6);
+    const quickServices = displayedServices.slice(0, 4);
+    if (quickParts.length === 0 && quickServices.length === 0) {
+      return (
+        <div className="p-2.5 rounded-lg bg-white/90 border border-amber-200 text-xs text-amber-800 flex items-center justify-between">
+          <span>
+            Không thấy linh kiện/dịch vụ phù hợp bộ lọc hiện tại.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setCatalogSearch('');
+              setPartCategoryFilter('all');
+              setOnlyMatchingBrand(false);
+            }}
+            className="text-blue-600 font-bold underline ml-2 shrink-0"
+          >
+            Xóa lọc
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div className="p-2.5 rounded-lg bg-white border border-blue-200 space-y-2 max-h-44 overflow-y-auto">
+        <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+          <span>Chọn nhanh kết quả khớp ({displayedParts.length} linh kiện • {displayedServices.length} dịch vụ)</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          {quickParts.map((p) => {
+            const outOfStock = Number(p.stock_quantity) <= 0;
+            return (
+              <div
+                key={`qp-${p.id}`}
+                className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md border border-slate-200 bg-slate-50/70 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-800 truncate">
+                    {p._isExactMatch ? '★ ' : ''}
+                    {p.part_name}
+                  </div>
+                  <div className="text-[10px] text-slate-500 font-mono">
+                    {formatCurrency(p.selling_price || p.unit_price || p.price || 0)} • {outOfStock ? 'Hết kho' : `Còn ${p.stock_quantity}`}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={outOfStock || itemActionLoading}
+                  onClick={() => handleAddPart(p.id, 1)}
+                  className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-[11px] font-bold shrink-0"
+                >
+                  + Xuất
+                </button>
+              </div>
+            );
+          })}
+          {quickServices.map((s) => (
+            <div
+              key={`qs-${s.id}`}
+              className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md border border-blue-100 bg-blue-50/50 text-xs"
+            >
+              <div className="min-w-0">
+                <div className="font-semibold text-slate-800 truncate">
+                  {s._isExactMatch ? '★ ' : ''}
+                  {s.service_name}
+                </div>
+                <div className="text-[10px] text-blue-700 font-mono">
+                  Dịch vụ • {formatCurrency(s.base_price || s.price || 0)}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={itemActionLoading}
+                onClick={() => handleAddService(s.id)}
+                className="px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-[11px] font-bold shrink-0"
+              >
+                + Gắn
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       maxWidth="max-w-3xl"
       title={`Xử lý kỹ thuật #${order?.order_code || order?.id || propOrderId || ''}`}
-      description={`${order?.device?.model_name || order?.device?.device_name || order?.CustomerDevice?.device_name || 'Thiết bị'} — Khách: ${order?.customer?.full_name || order?.Customer?.full_name || 'Khách vãng lai'} (${order?.customer?.phone || order?.Customer?.phone || '—'})`}
+      description={`${modalDeviceLabel} (${deviceCtx.deviceTypeLabel}) — Khách: ${order?.customer?.full_name || order?.Customer?.full_name || 'Khách vãng lai'} (${order?.customer?.phone || order?.Customer?.phone || '—'})`}
       footer={
         <div className="flex items-center justify-between w-full">
           <Button variant="secondary" size="sm" onClick={onClose} disabled={submitting}>
@@ -503,7 +797,7 @@ export const TaskProcessModal = ({
           </Button>
 
           <div className="flex items-center gap-2">
-            {activeTab !== 'complete' ? (
+            {isReadOnlyClosedOrder ? null : activeTab !== 'complete' ? (
               <>
                 <Button
                   variant="primary"
@@ -549,14 +843,32 @@ export const TaskProcessModal = ({
       }
     >
       <div className="space-y-3.5">
-        {/* Banner Tiếp Nhận Nhanh nếu đơn đang ở trạng thái 2 */}
-        {order?.status_id === 2 && (
-          <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-lg flex items-center justify-between">
+        {/* Banner cảnh báo nếu đơn đã bàn giao hoặc đã hủy */}
+        {isReadOnlyClosedOrder && (
+          <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg flex items-center gap-2 text-xs text-amber-800">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>
+              Đơn hàng này đã {Number(order?.status_id) === 8 ? 'bị hủy' : 'bàn giao & hoàn tất thanh toán'}, không thể chỉnh sửa linh kiện hoặc trạng thái sửa chữa.
+            </span>
+          </div>
+        )}
+
+        {/* Banner Tiếp Nhận Nhanh nếu đơn đang ở trạng thái 1 (Chờ xác nhận) hoặc 2 (Đã tiếp nhận) */}
+        {[1, 2].includes(Number(order?.status_id)) && (
+          <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-lg flex items-center justify-between gap-2">
             <div className="text-xs text-blue-800">
-              <span className="font-bold">Đang chờ tiếp nhận.</span> Bấm để chuyển sang khâu "Đang sửa".
+              {Number(order?.status_id) === 1 ? (
+                <>
+                  <span className="font-bold">Đơn mới chờ xác nhận.</span> Bấm để xác nhận tiếp nhận thiết bị vào xưởng.
+                </>
+              ) : (
+                <>
+                  <span className="font-bold">Đã tiếp nhận máy.</span> Bấm để bắt đầu khâu Kiểm tra & Chẩn đoán.
+                </>
+              )}
             </div>
             <Button size="sm" variant="primary" onClick={handleReceive} loading={submitting}>
-              Tiếp nhận máy
+              {Number(order?.status_id) === 1 ? 'Tiếp nhận máy' : 'Bắt đầu kiểm tra →'}
             </Button>
           </div>
         )}
@@ -617,7 +929,7 @@ export const TaskProcessModal = ({
           <div className="space-y-4 pt-1">
             {/* KHỐI 1: CHỌN MỤC SỬA & LINH KIỆN TRỰC TIẾP TẠI TAB ĐẦU TIÊN (GIÁ NHẢY NGAY LẬP TỨC) */}
             <div className="p-3 bg-gradient-to-br from-slate-50 via-blue-50/40 to-indigo-50/40 border border-blue-200 rounded-xl space-y-3 shadow-xs">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5 uppercase tracking-wide">
                   <Calculator className="w-4 h-4 text-blue-600" />
                   Hạng mục sửa chữa & Linh kiện thay thế
@@ -635,17 +947,24 @@ export const TaskProcessModal = ({
                 )}
               </div>
 
+              {renderCatalogFilterControls()}
+              {renderQuickPickMatches()}
+
               {/* Bộ chọn trực tiếp: Gắn dịch vụ sửa chữa */}
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
                 <div className="sm:col-span-8">
                   <Select
                     value={selectedServiceId}
                     onChange={(e) => setSelectedServiceId(e.target.value)}
+                    disabled={isReadOnlyClosedOrder}
                     className="text-xs"
                   >
-                    <option value="">-- Chọn hạng mục sửa chữa / Gói dịch vụ --</option>
-                    {services.map((s) => (
+                    <option value="">
+                      -- Chọn gói dịch vụ ({displayedServices.length} mục {filterByDevice && deviceCtx.deviceType ? deviceCtx.deviceTypeLabel : 'khả dụng'}) --
+                    </option>
+                    {displayedServices.map((s) => (
                       <option key={s.id} value={s.id}>
+                        {s._isExactMatch ? '★ ' : ''}
                         {s.service_name} — {formatCurrency(s.base_price || s.price || 0)}
                       </option>
                     ))}
@@ -658,7 +977,7 @@ export const TaskProcessModal = ({
                     variant="primary"
                     onClick={() => handleAddService()}
                     loading={itemActionLoading}
-                    disabled={!selectedServiceId}
+                    disabled={!selectedServiceId || isReadOnlyClosedOrder}
                     className="w-full text-xs"
                     icon={Plus}
                   >
@@ -673,13 +992,17 @@ export const TaskProcessModal = ({
                   <Select
                     value={selectedPartId}
                     onChange={(e) => setSelectedPartId(e.target.value)}
+                    disabled={isReadOnlyClosedOrder}
                     className="text-xs"
                   >
-                    <option value="">-- Chọn linh kiện thay thế từ kho --</option>
-                    {spareParts.map((p) => {
+                    <option value="">
+                      -- Chọn linh kiện ({displayedParts.length} mục {filterByDevice && deviceCtx.deviceType ? deviceCtx.deviceTypeLabel : 'từ kho'}) --
+                    </option>
+                    {displayedParts.map((p) => {
                       const isOutOfStock = p.stock_quantity <= 0;
                       return (
                         <option key={p.id} value={p.id} disabled={isOutOfStock}>
+                          {p._isExactMatch ? '★ ' : ''}
                           {p.part_name} ({p.part_code || `P-${p.id}`}) — {isOutOfStock ? 'HẾT KHO' : `Còn ${p.stock_quantity}`} — {formatCurrency(p.selling_price || p.unit_price || p.price || 0)}
                         </option>
                       );
@@ -693,6 +1016,7 @@ export const TaskProcessModal = ({
                     max={currentSelectedPart?.stock_quantity || 99}
                     value={partQty}
                     onChange={(e) => setPartQty(e.target.value)}
+                    disabled={isReadOnlyClosedOrder}
                     placeholder="SL"
                     className="text-xs text-center"
                   />
@@ -704,7 +1028,7 @@ export const TaskProcessModal = ({
                     variant="success"
                     onClick={() => handleAddPart()}
                     loading={itemActionLoading}
-                    disabled={!selectedPartId}
+                    disabled={!selectedPartId || isReadOnlyClosedOrder}
                     className="w-full text-xs"
                     icon={PackagePlus}
                   >
@@ -808,17 +1132,23 @@ export const TaskProcessModal = ({
                 label="Chuyển Trạng Thái Phiếu Sửa"
                 value={nextStatusId}
                 onChange={(e) => setNextStatusId(e.target.value)}
+                disabled={isReadOnlyClosedOrder}
               >
-                <option value="2">2. Đã tiếp nhận</option>
-                <option value="3">3. Đang chẩn đoán / kiểm tra</option>
+                {Number(order?.status_id) === 1 && (
+                  <option value="1">1. Chờ xác nhận</option>
+                )}
+                <option value="2">2. Đã tiếp nhận (Chờ kiểm tra)</option>
+                <option value="3">3. Đang kiểm tra / Chẩn đoán lỗi</option>
                 <option value="4">4. Chờ linh kiện điều phối</option>
                 <option value="5">5. Đang sửa chữa phần cứng</option>
-                <option value="6">6. Đã sửa xong (Chờ KCS)</option>
+                <option value="6">6. Hoàn thành (Chờ bàn giao)</option>
               </Select>
 
               <Input
                 label="Báo Giá Tổng (VNĐ) — Tự Động Tính"
                 type="number"
+                min="0"
+                step="1000"
                 value={totalCost}
                 onChange={(e) => handleTotalCostChange(e.target.value)}
                 placeholder="VD: 500000"
@@ -830,6 +1160,8 @@ export const TaskProcessModal = ({
               <Input
                 label="Tiền Công Kỹ Thuật (VNĐ)"
                 type="number"
+                min="0"
+                step="1000"
                 value={laborCost}
                 onChange={(e) => handleLaborCostChange(e.target.value)}
                 placeholder="VD: 200000"
@@ -839,6 +1171,8 @@ export const TaskProcessModal = ({
               <Input
                 label="Tiền Linh Kiện (VNĐ)"
                 type="number"
+                min="0"
+                step="1000"
                 value={partsCost}
                 onChange={(e) => handlePartsCostChange(e.target.value)}
                 placeholder="VD: 300000"
@@ -937,6 +1271,13 @@ export const TaskProcessModal = ({
         ══════════════════════════════════════════════════════════════════ */}
         {activeTab === 'parts' && (
           <div className="space-y-4 pt-1">
+            {/* Bộ lọc thông minh theo thiết bị + nhóm linh kiện + tìm nhanh */}
+            <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl">
+              {renderCatalogFilterControls()}
+            </div>
+
+            {renderQuickPickMatches()}
+
             {/* Box xuất linh kiện */}
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
               <span className="text-xs font-bold uppercase text-slate-700 flex items-center gap-1.5">
@@ -949,10 +1290,14 @@ export const TaskProcessModal = ({
                   <Select
                     value={selectedPartId}
                     onChange={(e) => setSelectedPartId(e.target.value)}
+                    disabled={isReadOnlyClosedOrder}
                   >
-                    <option value="">-- Chọn linh kiện kho --</option>
-                    {spareParts.map((p) => (
+                    <option value="">
+                      -- Chọn linh kiện ({displayedParts.length} mục {filterByDevice && deviceCtx.deviceType ? deviceCtx.deviceTypeLabel : 'kho'}) --
+                    </option>
+                    {displayedParts.map((p) => (
                       <option key={p.id} value={p.id} disabled={p.stock_quantity <= 0}>
+                        {p._isExactMatch ? '★ ' : ''}
                         {p.part_name} ({p.part_code || `P-${p.id}`}) — Còn {p.stock_quantity} cái — {formatCurrency(p.selling_price || p.unit_price || p.price || 0)}
                       </option>
                     ))}
@@ -965,6 +1310,7 @@ export const TaskProcessModal = ({
                     max={currentSelectedPart?.stock_quantity || 99}
                     value={partQty}
                     onChange={(e) => setPartQty(e.target.value)}
+                    disabled={isReadOnlyClosedOrder}
                   />
                 </div>
                 <Button
@@ -972,7 +1318,7 @@ export const TaskProcessModal = ({
                   variant="success"
                   onClick={() => handleAddPart()}
                   loading={itemActionLoading}
-                  disabled={!selectedPartId}
+                  disabled={!selectedPartId || isReadOnlyClosedOrder}
                   className="shrink-0"
                 >
                   Xuất kho
@@ -1004,10 +1350,14 @@ export const TaskProcessModal = ({
                   <Select
                     value={selectedServiceId}
                     onChange={(e) => setSelectedServiceId(e.target.value)}
+                    disabled={isReadOnlyClosedOrder}
                   >
-                    <option value="">-- Chọn gói dịch vụ niêm yết --</option>
-                    {services.map((s) => (
+                    <option value="">
+                      -- Chọn gói dịch vụ ({displayedServices.length} mục {filterByDevice && deviceCtx.deviceType ? deviceCtx.deviceTypeLabel : 'niêm yết'}) --
+                    </option>
+                    {displayedServices.map((s) => (
                       <option key={s.id} value={s.id}>
+                        {s._isExactMatch ? '★ ' : ''}
                         {s.service_name} — {formatCurrency(s.base_price || s.price || 0)}
                       </option>
                     ))}
@@ -1018,7 +1368,7 @@ export const TaskProcessModal = ({
                   variant="primary"
                   onClick={() => handleAddService()}
                   loading={itemActionLoading}
-                  disabled={!selectedServiceId}
+                  disabled={!selectedServiceId || isReadOnlyClosedOrder}
                   className="shrink-0"
                 >
                   Thêm gói
@@ -1177,7 +1527,6 @@ export const TaskProcessModal = ({
                 {qcItems.map((item) => (
                   <label
                     key={item.key}
-                    onClick={() => toggleQcItem(item.key)}
                     className={`flex items-center gap-2 p-2 rounded-lg border text-xs cursor-pointer select-none transition-colors ${qcChecklist[item.key]
                         ? 'bg-emerald-50/90 border-emerald-300 text-emerald-900 font-medium'
                         : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
@@ -1186,7 +1535,7 @@ export const TaskProcessModal = ({
                     <input
                       type="checkbox"
                       checked={Boolean(qcChecklist[item.key])}
-                      onChange={() => { }}
+                      onChange={() => toggleQcItem(item.key)}
                       className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 h-4 w-4"
                     />
                     <span className="truncate">{item.label}</span>
@@ -1200,6 +1549,8 @@ export const TaskProcessModal = ({
               <Input
                 label="Tổng Chi Phí Chốt Cuối Cùng (VNĐ) *"
                 type="number"
+                min="0"
+                step="1000"
                 value={finalCost}
                 onChange={(e) => setFinalCost(e.target.value)}
                 placeholder="VD: 600000"

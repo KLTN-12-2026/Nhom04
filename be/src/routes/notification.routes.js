@@ -2,14 +2,14 @@
 
 const router = require('express').Router();
 const notifCtrl = require('../controllers/notification.controller');
-const { verifyToken } = require('../middlewares/auth.middleware');
+const { verifyToken, checkRole } = require('../middlewares/auth.middleware');
 
 // Tất cả endpoints đều yêu cầu đăng nhập
 router.use(verifyToken);
 
 router.get('/unread-count', notifCtrl.getUnreadCount);
 router.patch('/read-all', notifCtrl.markAllAsRead);
-router.post('/test', notifCtrl.createTestNotification);
+router.post('/test', checkRole(['Admin']), notifCtrl.createTestNotification);
 
 router.get('/', notifCtrl.getNotifications);
 router.get('/:id', notifCtrl.getNotificationDetail);

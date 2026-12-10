@@ -338,7 +338,7 @@ export const NewsDetailPage = () => {
                 {article.title}
               </h1>
               <p className="text-xs text-blue-100/80 mt-1.5 max-w-2xl leading-relaxed font-normal">
-                {article.summary || 'Tổng hợp kiến thức chuẩn kỹ thuật từ đội ngũ kỹ sư RepairFlow giúp bạn bảo vệ thiết bị tối ưu.'}
+                {article.summary || 'Tổng hợp kiến thức chuẩn kỹ thuật từ đội ngũ kỹ sư FixMate giúp bạn bảo vệ thiết bị tối ưu.'}
               </p>
             </div>
 
@@ -522,7 +522,7 @@ export const NewsDetailPage = () => {
                     Bài viết này có hữu ích với bạn không?
                   </h4>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Phản hồi giúp đội ngũ kỹ thuật RepairFlow nâng cao chất lượng cẩm nang
+                    Phản hồi giúp đội ngũ kỹ thuật FixMate nâng cao chất lượng cẩm nang
                   </p>
                 </div>
 
@@ -568,7 +568,7 @@ export const NewsDetailPage = () => {
                     </span>
                   </div>
                   <p className="text-slate-500 text-[11px] leading-relaxed">
-                    Nội dung kỹ thuật được thực hiện và kiểm chứng thực tế tại xưởng kỹ thuật RepairFlow. Mọi khuyến cáo đều tuân thủ tiêu chuẩn an toàn bo mạch của nhà sản xuất.
+                    Nội dung kỹ thuật được thực hiện và kiểm chứng thực tế tại xưởng kỹ thuật FixMate. Mọi khuyến cáo đều tuân thủ tiêu chuẩn an toàn bo mạch của nhà sản xuất.
                   </p>
                 </div>
               </div>

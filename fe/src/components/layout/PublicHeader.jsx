@@ -105,17 +105,9 @@ export const PublicHeader = () => {
   const branchCount = Array.isArray(settings?.branches) && settings.branches.length > 0 ? settings.branches.length : 3;
 
   const renderBrandLogo = () => {
-    const rawName = settings?.store_name || 'FixMate';
-    if (rawName.toLowerCase() === 'repairflow' || rawName.toLowerCase() === 'fixmate') {
-      return (
-        <span className="font-black text-base sm:text-lg tracking-tight leading-none text-slate-900 block">
-          Fix<span className="text-blue-600">Mate</span>
-        </span>
-      );
-    }
     return (
       <span className="font-black text-base sm:text-lg tracking-tight leading-none text-slate-900 block">
-        {rawName}
+        Fix<span className="text-blue-600">Mate</span>
       </span>
     );
   };
@@ -216,11 +208,6 @@ export const PublicHeader = () => {
                 >
                   <span className="flex items-center gap-1.5">
                     {link.name}
-                    {link.isCustomerHighlight && (
-                      <span className="px-1.5 py-0.2 rounded-md bg-blue-100 text-blue-700 text-[10px] font-bold">
-                        Của tôi
-                      </span>
-                    )}
                   </span>
                   {/* Smooth underline indicator */}
                   <span

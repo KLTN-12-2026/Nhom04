@@ -158,7 +158,7 @@ export const DashboardPage = () => {
       {/* 4 Thẻ KPI Chỉ Số Chính - Thiết kế khối to, padding rộng */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         {/* Doanh thu */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs hover:border-blue-400 transition-colors">
+        <div className="bg-white border border-slate-200/90 border-t-2 border-t-blue-600 rounded-2xl p-5 shadow-xs hover:shadow-md hover:border-blue-300 transition-all">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
               Doanh Thu Tháng Này
@@ -180,7 +180,7 @@ export const DashboardPage = () => {
         </div>
 
         {/* Tổng số đơn tiếp nhận */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs hover:border-indigo-400 transition-colors">
+        <div className="bg-white border border-slate-200/90 border-t-2 border-t-indigo-600 rounded-2xl p-5 shadow-xs hover:shadow-md hover:border-indigo-300 transition-all">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
               Tổng Đơn Tiếp Nhận
@@ -202,7 +202,7 @@ export const DashboardPage = () => {
         </div>
 
         {/* Đang sửa dở dang */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs hover:border-amber-400 transition-colors">
+        <div className="bg-white border border-slate-200/90 border-t-2 border-t-amber-500 rounded-2xl p-5 shadow-xs hover:shadow-md hover:border-amber-300 transition-all">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
               Đang Xử Lý & Chờ Linh Kiện
@@ -224,7 +224,7 @@ export const DashboardPage = () => {
         </div>
 
         {/* Đội ngũ Kỹ thuật viên */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs hover:border-emerald-400 transition-colors">
+        <div className="bg-white border border-slate-200/90 border-t-2 border-t-emerald-600 rounded-2xl p-5 shadow-xs hover:shadow-md hover:border-emerald-300 transition-all">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
               Đội Ngũ Kỹ Thuật Viên
@@ -304,7 +304,7 @@ export const DashboardPage = () => {
         </div>
 
         {/* Biểu đồ Tròn Phân Bổ Trạng Thái Đơn (4 cols) */}
-        <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+        <div className="lg:col-span-4 bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-3">
           <div className="border-b border-slate-100 pb-3">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Layers className="h-5 w-5 text-indigo-600" />
@@ -313,15 +313,15 @@ export const DashboardPage = () => {
             <p className="text-xs text-slate-500 mt-0.5">Phân bổ theo tiến độ xử lý hiện tại</p>
           </div>
 
-          <div className="h-56 w-full flex items-center justify-center">
+          <div className="h-44 w-full flex items-center justify-center">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
                   data={pieData}
                   cx="50%"
                   cy="50%"
-                  innerRadius={50}
-                  outerRadius={75}
+                  innerRadius={44}
+                  outerRadius={68}
                   paddingAngle={4}
                   dataKey="value"
                 >
@@ -342,14 +342,14 @@ export const DashboardPage = () => {
             </ResponsiveContainer>
           </div>
 
-          <div className="space-y-1.5 pt-1 border-t border-slate-100 max-h-36 overflow-y-auto">
+          <div className="space-y-1.5 pt-2 border-t border-slate-100">
             {pieData.map((item, i) => (
               <div key={i} className="flex items-center justify-between text-xs font-medium text-slate-600">
                 <div className="flex items-center gap-2 truncate">
                   <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
                   <span className="truncate">{item.name}</span>
                 </div>
-                <span className="font-mono font-bold text-slate-800 shrink-0">{item.value} đơn</span>
+                <span className="font-mono tabular-nums font-bold text-slate-800 shrink-0">{item.value} đơn</span>
               </div>
             ))}
           </div>
@@ -368,7 +368,9 @@ export const DashboardPage = () => {
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">Thống kê các dòng máy được khách đem đến sửa nhiều nhất</p>
             </div>
-            <span className="text-xs font-semibold text-slate-500">Tháng 09/2026</span>
+            <span className="text-xs font-semibold text-slate-500">
+              {`Tháng ${String(new Date().getMonth() + 1).padStart(2, '0')}/${new Date().getFullYear()}`}
+            </span>
           </div>
 
           <div className="space-y-3 pt-1">

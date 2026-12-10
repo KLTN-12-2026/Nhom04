@@ -32,7 +32,7 @@ export const AdminLayout = () => {
   }, [pathname]);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-50">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#F4F7FB]">
       {/* Desktop Sidebar with collapsible mode */}
       <Sidebar
         isMobile={false}

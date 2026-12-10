@@ -2,12 +2,19 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Smartphone, Laptop, Tablet, Watch, HardDrive, Plus, Search, RefreshCw,
-  Edit2, Trash2, CalendarCheck, ShieldCheck, Wrench, X, Check, ArrowRight,
-  AlertCircle, Info, ExternalLink
+  Edit2, Trash2, CalendarCheck, Wrench, X, Check,
+  AlertCircle, ExternalLink
 } from 'lucide-react';
 import { myDevicesApi } from '../../api/myDevices.api';
 import { brandsApi } from '../../api/brands.api';
 import { ordersApi } from '../../api/orders.api';
+import { formatDeviceDisplayName, getApiErrorMessage } from '../../utils/formatters';
+import {
+  resolveDeviceContext,
+  sortBrandsForCategory,
+  getModelSuggestions,
+} from '../../utils/deviceCatalogFilter';
+import toast from 'react-hot-toast';
 
 // Icon based on category
 const getDeviceIcon = (categoryName = '') => {
@@ -89,12 +96,30 @@ export const CustomerDevicesPage = () => {
     });
   }, [devices, search]);
 
+  const sortedBrandsForForm = useMemo(
+    () => sortBrandsForCategory(brands, formData.category_id || 1),
+    [brands, formData.category_id]
+  );
+
+  const formModelSuggestions = useMemo(() => {
+    const bndObj = brands.find((b) => String(b.id) === String(formData.brand_id));
+    const catObj = categories.find((c) => String(c.id) === String(formData.category_id));
+    const ctx = resolveDeviceContext({
+      category_id: formData.category_id,
+      category_name: catObj?.category_name || '',
+      brand_name: bndObj?.brand_name || '',
+    });
+    return getModelSuggestions(ctx, bndObj?.brand_name || '');
+  }, [brands, categories, formData.category_id, formData.brand_id]);
+
   // Open modal for add
   const handleOpenAdd = () => {
+    const initialCatId = categories[0]?.id || '';
+    const initialBrandId = sortBrandsForCategory(brands, initialCatId || 1)[0]?.id || brands[0]?.id || '';
     setEditingDevice(null);
     setFormData({
-      category_id: categories[0]?.id || '',
-      brand_id: brands[0]?.id || '',
+      category_id: initialCatId,
+      brand_id: initialBrandId,
       model_name: '',
       serial_number: '',
       imei: '',
@@ -142,7 +167,7 @@ export const CustomerDevicesPage = () => {
       setModalOpen(false);
       loadData();
     } catch (err) {
-      setErrorMsg(err.response?.data?.message || 'Không thể lưu thông tin thiết bị');
+      setErrorMsg(getApiErrorMessage(err, 'Không thể lưu thông tin thiết bị'));
     } finally {
       setSaving(false);
     }
@@ -157,7 +182,7 @@ export const CustomerDevicesPage = () => {
       setDeletingDevice(null);
       loadData();
     } catch (err) {
-      alert(err.response?.data?.message || 'Không thể xóa thiết bị');
+      toast.error(getApiErrorMessage(err, 'Không thể xóa thiết bị'));
     } finally {
       setDeleting(false);
     }
@@ -209,10 +234,10 @@ export const CustomerDevicesPage = () => {
           </button>
           <button
             onClick={handleOpenAdd}
-            className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-sm shadow-indigo-200 transition-colors"
+            className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-sm font-semibold shadow-sm shadow-indigo-200 transition-all"
           >
             <Plus className="w-4 h-4" />
-            + Đăng Ký Thiết Bị Mới
+            <span>Đăng Ký Thiết Bị Mới</span>
           </button>
         </div>
       </div>
@@ -270,7 +295,7 @@ export const CustomerDevicesPage = () => {
             return (
               <div
                 key={device.id}
-                className="bg-white rounded-2xl border border-slate-200/80 hover:border-indigo-200 hover:shadow-md transition-all overflow-hidden flex flex-col justify-between"
+                className="bg-white rounded-2xl border border-slate-200/85 hover:border-blue-300/80 hover:shadow-md transition-all overflow-hidden flex flex-col justify-between group"
               >
                 <div className="p-5">
                   {/* Top Bar */}
@@ -284,7 +309,7 @@ export const CustomerDevicesPage = () => {
                           {device.category?.category_name || 'Thiết bị công nghệ'}
                         </span>
                         <h3 className="font-bold text-slate-900 text-base leading-tight">
-                          {brandTitle ? `${brandTitle} ` : ''}{device.model_name}
+                          {formatDeviceDisplayName(brandTitle, device.model_name)}
                         </h3>
                       </div>
                     </div>
@@ -405,7 +430,7 @@ export const CustomerDevicesPage = () => {
                     onChange={(e) => setFormData({ ...formData, brand_id: e.target.value })}
                     className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                   >
-                    {brands.map((b) => (
+                    {sortedBrandsForForm.map((b) => (
                       <option key={b.id} value={b.id}>{b.brand_name}</option>
                     ))}
                   </select>
@@ -420,11 +445,29 @@ export const CustomerDevicesPage = () => {
                 <input
                   type="text"
                   required
-                  placeholder="Ví dụ: iPhone 14 Pro Max, MacBook Air M2 2022..."
+                  placeholder="Ví dụ: iPhone 15 Pro Max, Dell XPS 15, MacBook Air M2..."
                   value={formData.model_name}
                   onChange={(e) => setFormData({ ...formData, model_name: e.target.value })}
                   className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                 />
+                {formModelSuggestions.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mt-1.5">
+                    {formModelSuggestions.slice(0, 4).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setFormData((prev) => ({ ...prev, model_name: m }))}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors ${
+                          formData.model_name === m
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Serial & IMEI */}

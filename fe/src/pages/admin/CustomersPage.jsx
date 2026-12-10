@@ -28,12 +28,15 @@ import Input from '../../components/common/Input';
 import Modal from '../../components/common/Modal';
 import { customersApi } from '../../api/customers.api';
 import { usersApi } from '../../api/users.api';
+import { useAuth } from '../../context/AuthContext';
 import { formatDate, formatCurrency } from '../../utils/formatters';
 import toast from 'react-hot-toast';
 
 export const CustomersPage = () => {
+  const { isAdmin } = useAuth();
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [togglingStatus, setTogglingStatus] = useState(false);
 
   // Filters & Tabs
   const [activeTab, setActiveTab] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'VIP' | 'HAS_DEVICES' | 'RECENT' | 'INACTIVE'
@@ -88,6 +91,29 @@ export const CustomersPage = () => {
     }
   };
 
+  const handleToggleCustomerActive = async (cust) => {
+    if (!cust?.id || togglingStatus) return;
+    const currentlyActive = (detailData?.is_active ?? cust.is_active) !== false;
+    setTogglingStatus(true);
+    try {
+      if (currentlyActive) {
+        await customersApi.deactivate(cust.id);
+        toast.success(`Đã tạm khóa tài khoản ${cust.full_name} (giữ nguyên email gốc)`);
+      } else {
+        await customersApi.activate(cust.id);
+        toast.success(`Đã kích hoạt lại tài khoản ${cust.full_name}`);
+      }
+      const nextActive = !currentlyActive;
+      setSelectedCustomer((prev) => (prev ? { ...prev, is_active: nextActive, isActive: nextActive } : prev));
+      setDetailData((prev) => (prev ? { ...prev, is_active: nextActive, isActive: nextActive } : prev));
+      loadCustomers();
+    } catch (err) {
+      toast.error(err.message || 'Không thể thay đổi trạng thái tài khoản');
+    } finally {
+      setTogglingStatus(false);
+    }
+  };
+
   const handleCreateCustomer = async (e) => {
     e.preventDefault();
     if (!newName.trim() || !newPhone.trim()) {
@@ -121,11 +147,12 @@ export const CustomersPage = () => {
     }
   };
 
-  // Tính tổng chi tiêu và phân hạng khách hàng
+  // Tính tổng chi tiêu và phân hạng khách hàng (chỉ tính các đơn Hoàn thành / Đã bàn giao, loại trừ đơn đã hủy)
   const getCustomerMetrics = (c) => {
     const orders = Array.isArray(c.orders) ? c.orders : [];
     const devices = Array.isArray(c.devices) ? c.devices : [];
-    const totalSpent = orders.reduce((sum, o) => sum + parseFloat(o.total_cost || 0), 0);
+    const completedOrders = orders.filter((o) => [6, 7].includes(Number(o.status_id)));
+    const totalSpent = completedOrders.reduce((sum, o) => sum + parseFloat(o.total_cost || 0), 0);
     const orderCount = orders.length;
     const deviceCount = devices.length;
 
@@ -734,11 +761,21 @@ export const CustomersPage = () => {
                 </div>
               </div>
 
-              <div className="text-right">
-                <span className="text-[10px] text-slate-400 uppercase font-bold block">Ngày tham gia</span>
-                <span className="text-xs font-mono text-slate-700 font-semibold">
-                  {selectedCustomer?.created_at ? formatDate(selectedCustomer.created_at) : '—'}
-                </span>
+              <div className="text-right space-y-1">
+                <div>
+                  <span className="text-[10px] text-slate-400 uppercase font-bold block">Ngày tham gia</span>
+                  <span className="text-xs font-mono text-slate-700 font-semibold">
+                    {selectedCustomer?.created_at ? formatDate(selectedCustomer.created_at) : '—'}
+                  </span>
+                </div>
+                {(detailData?.last_login || selectedCustomer?.last_login) && (
+                  <div>
+                    <span className="text-[10px] text-slate-400 uppercase font-bold block">Đăng nhập gần nhất</span>
+                    <span className="text-[11px] font-mono text-slate-600">
+                      {formatDate(detailData?.last_login || selectedCustomer?.last_login)}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -747,19 +784,19 @@ export const CustomersPage = () => {
               <div className="p-3 bg-white rounded-lg border border-slate-200 text-center">
                 <span className="text-[10px] text-slate-400 uppercase font-bold block">Thiết bị sở hữu</span>
                 <span className="text-lg font-black text-blue-600 font-mono mt-0.5 block">
-                  {detailData?.device_count || detailData?.devices?.length || 0} máy
+                  {detailData?.stats?.device_count ?? detailData?.device_count ?? detailData?.devices?.length ?? 0} máy
                 </span>
               </div>
               <div className="p-3 bg-white rounded-lg border border-slate-200 text-center">
                 <span className="text-[10px] text-slate-400 uppercase font-bold block">Tổng số đơn sửa</span>
                 <span className="text-lg font-black text-slate-900 font-mono mt-0.5 block">
-                  {detailData?.order_stats?.total_orders || detailData?.recent_orders?.length || 0} đơn
+                  {detailData?.stats?.total_orders ?? detailData?.order_stats?.total_orders ?? detailData?.recent_orders?.length ?? 0} đơn
                 </span>
               </div>
               <div className="p-3 bg-white rounded-lg border border-slate-200 text-center">
                 <span className="text-[10px] text-slate-400 uppercase font-bold block">Tổng chi tiêu</span>
                 <span className="text-lg font-black text-emerald-600 font-mono mt-0.5 block">
-                  {formatCurrency(detailData?.order_stats?.total_spent || 0)}
+                  {formatCurrency(detailData?.stats?.total_spent ?? detailData?.order_stats?.total_spent ?? 0)}
                 </span>
               </div>
             </div>
@@ -823,7 +860,20 @@ export const CustomersPage = () => {
               )}
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              {isAdmin && selectedCustomer ? (
+                <Button
+                  variant={(detailData?.is_active ?? selectedCustomer.is_active) !== false ? 'danger' : 'primary'}
+                  loading={togglingStatus}
+                  onClick={() => handleToggleCustomerActive(selectedCustomer)}
+                >
+                  {(detailData?.is_active ?? selectedCustomer.is_active) !== false
+                    ? 'Tạm khóa tài khoản'
+                    : 'Kích hoạt lại tài khoản'}
+                </Button>
+              ) : (
+                <div />
+              )}
               <Button variant="secondary" onClick={() => setIsDetailOpen(false)}>
                 Đóng
               </Button>

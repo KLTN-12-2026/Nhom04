@@ -25,15 +25,6 @@ const OrderService = sequelize.define('order_services', {
     allowNull: false,
     comment: 'Giá áp dụng tại thời điểm thực hiện',
   },
-  // Virtual fields cho tiện tính toán
-  quantity: {
-    type: DataTypes.VIRTUAL,
-    get() { return 1; },
-  },
-  subtotal: {
-    type: DataTypes.VIRTUAL,
-    get() { return parseFloat(this.price_applied || 0); },
-  },
 }, {
   tableName: 'order_services',
   timestamps: false,

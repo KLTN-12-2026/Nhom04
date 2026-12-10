@@ -13,7 +13,7 @@ export const CustomerSupportPage = () => {
     {
       id: 'welcome',
       sender: 'bot',
-      text: `Xin chào ${user?.full_name || 'quý khách'}! Tôi là Trợ Lý Kỹ Thuật AI của RepairFlow. Tôi có thể hỗ trợ bạn tra cứu tiến độ sửa chữa, báo giá linh kiện, hướng dẫn xử lý sự cố thiết bị hoặc đặt lịch hẹn. Bạn cần tôi giúp gì hôm nay?`,
+      text: `Xin chào ${user?.full_name || 'quý khách'}! Tôi là Trợ Lý Kỹ Thuật AI của FixMate. Tôi có thể hỗ trợ bạn tra cứu tiến độ sửa chữa, báo giá linh kiện, hướng dẫn xử lý sự cố thiết bị hoặc đặt lịch hẹn. Bạn cần tôi giúp gì hôm nay?`,
       time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
     },
   ]);
@@ -23,10 +23,10 @@ export const CustomerSupportPage = () => {
 
   // Generate or get session ID
   const [sessionId] = useState(() => {
-    let s = sessionStorage.getItem('repairflow_chat_session');
+    let s = sessionStorage.getItem('fixmate_chat_session');
     if (!s) {
       s = `cust-session-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
-      sessionStorage.setItem('repairflow_chat_session', s);
+      sessionStorage.setItem('fixmate_chat_session', s);
     }
     return s;
   });
@@ -134,7 +134,7 @@ export const CustomerSupportPage = () => {
               </div>
               <div>
                 <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
-                  RepairFlow AI Assistant
+                  FixMate AI Assistant
                   <Sparkles className="w-3.5 h-3.5 text-amber-500" />
                 </h3>
                 <span className="text-[11px] text-emerald-600 font-medium flex items-center gap-1">
@@ -213,7 +213,7 @@ export const CustomerSupportPage = () => {
                   <div className="w-2 h-2 rounded-full bg-indigo-500 animate-bounce"></div>
                   <div className="w-2 h-2 rounded-full bg-indigo-500 animate-bounce [animation-delay:0.2s]"></div>
                   <div className="w-2 h-2 rounded-full bg-indigo-500 animate-bounce [animation-delay:0.4s]"></div>
-                  <span>RepairFlow AI đang soạn câu trả lời...</span>
+                  <span>FixMate AI đang soạn câu trả lời...</span>
                 </div>
               </div>
             )}
@@ -318,7 +318,7 @@ export const CustomerSupportPage = () => {
               Trụ Sở Trung Tâm Tiếp Nhận
             </h4>
             <p className="text-slate-600 leading-relaxed">
-              Tòa Nhà RepairFlow, 123 Đường Cầu Giấy, Quận Cầu Giấy, TP. Hà Nội. (Có chỗ đỗ ô tô miễn phí)
+              Tòa Nhà FixMate, 123 Đường Cầu Giấy, Quận Cầu Giấy, TP. Hà Nội. (Có chỗ đỗ ô tô miễn phí)
             </p>
           </div>
 

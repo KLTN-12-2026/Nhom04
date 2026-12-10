@@ -7,10 +7,10 @@ import {
   MapPin, MessageSquare, Wrench, ArrowUpRight,
 } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext';
+import { API_ORIGIN } from '../../api/client';
 
 // ─── Config ──────────────────────────────────────────────────────────────────
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-const AI_CHAT_ENDPOINT = `${API_BASE}/api/ai/chat`;
+const AI_CHAT_ENDPOINT = `${API_ORIGIN}/api/ai/chat`;
 
 // ─── Quick Suggestions (Compact with Lucide icons) ───────────────────────────
 const SUGGESTIONS = [
@@ -25,18 +25,27 @@ const SUGGESTIONS = [
 const WELCOME_MSG = {
   id: 'welcome',
   role: 'assistant',
-  content: 'Dạ, em chào anh/chị! Em là **Linh** — Trợ lý AI của **RepairFlow** ạ.\n\nEm luôn sẵn sàng hỗ trợ anh/chị:\n- Báo giá sửa chữa & linh kiện chính hãng\n- Đặt lịch hẹn mang máy đến cửa hàng\n- Tra cứu tiến độ đơn sửa chữa theo mã/SĐT\n\nAnh/chị đang cần kiểm tra thiết bị gì ạ?',
+  content: 'Dạ, em chào anh/chị! Em là **Linh** — Trợ lý AI của **FixMate** ạ.\n\nEm luôn sẵn sàng hỗ trợ anh/chị:\n- Báo giá sửa chữa & linh kiện chính hãng\n- Đặt lịch hẹn mang máy đến cửa hàng\n- Tra cứu tiến độ đơn sửa chữa theo mã/SĐT\n\nAnh/chị đang cần kiểm tra thiết bị gì ạ?',
   ts: Date.now(),
 };
 
-// ─── Markdown Renderer (Compact text) ────────────────────────────────────────
+// ─── Markdown Renderer (Compact text, XSS-safe) ──────────────────────────────
+const escapeHtml = (str) =>
+  String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 const MsgContent = ({ text }) => {
-  const lines = text.split('\n');
+  const lines = String(text || '').split('\n');
   return (
     <div className="ai-msg-content">
       {lines.map((line, i) => {
+        const safeLine = escapeHtml(line);
         // Bold **text**
-        const boldLine = line.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+        const boldLine = safeLine.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
         // Inline code `text`
         const codeLine = boldLine.replace(/`(.*?)`/g, '<code class="ai-code-inline">$1</code>');
 
@@ -79,7 +88,7 @@ const MessageBubble = ({ msg, isLast }) => {
   return (
     <div className={`ai-msg-row ${isBot ? 'ai-msg-bot' : 'ai-msg-user'}`}>
       {isBot && (
-        <div className="ai-avatar ai-avatar-bot" title="Linh - RepairFlow AI">
+        <div className="ai-avatar ai-avatar-bot" title="Linh - FixMate AI">
           <Bot size={13} />
         </div>
       )}
@@ -124,10 +133,14 @@ export default function AIChatWidgetV2() {
   const [loading, setLoading] = useState(false);
   const [sessionId, setSessionId] = useState(null);
   const [unread, setUnread] = useState(0);
-  const [showTeaser, setShowTeaser] = useState(true);
+  const [showTeaser, setShowTeaser] = useState(false);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
   const abortRef = useRef(null);
+
+  const dismissTeaser = useCallback(() => {
+    setShowTeaser(false);
+  }, []);
 
   // Auto scroll (only when there are user/bot exchanges beyond welcome msg)
   useEffect(() => {
@@ -251,12 +264,12 @@ export default function AIChatWidgetV2() {
         <div className="ai-launcher-container">
           {/* Gentle Teaser Bubble above button */}
           {showTeaser && (
-            <div className="ai-teaser-pill" onClick={() => { setOpen(true); setShowTeaser(false); }}>
+            <div className="ai-teaser-pill" onClick={() => { setOpen(true); dismissTeaser(); }}>
               <div className="ai-teaser-dot" />
               <span>Cần hỗ trợ? <strong>Chat với Trợ lý AI</strong></span>
               <button
                 className="ai-teaser-close"
-                onClick={(e) => { e.stopPropagation(); setShowTeaser(false); }}
+                onClick={(e) => { e.stopPropagation(); dismissTeaser(); }}
                 title="Đóng thông báo"
               >
                 <X size={11} />
@@ -264,11 +277,11 @@ export default function AIChatWidgetV2() {
             </div>
           )}
 
-          {/* Main Launcher Button (Pill shaped with gentle breathing glow) */}
+          {/* Main Launcher Button (Compact Pill shaped) */}
           <button
             id="ai-chat-toggle"
             className="ai-launcher-btn"
-            onClick={() => { setOpen(true); setUnread(0); setShowTeaser(false); }}
+            onClick={() => { setOpen(true); setUnread(0); dismissTeaser(); }}
             aria-label="Mở chat với Trợ lý AI"
           >
             <div className="ai-launcher-avatar">
@@ -301,7 +314,7 @@ export default function AIChatWidgetV2() {
                 <span className="ai-online-dot" />
               </div>
               <div>
-                <div className="ai-header-name">Linh — Trợ lý AI RepairFlow</div>
+                <div className="ai-header-name">Linh — Trợ lý AI FixMate</div>
                 <div className="ai-header-status">
                   <span className="ai-status-dot" />
                   Sẵn sàng hỗ trợ 24/7
@@ -395,7 +408,7 @@ export default function AIChatWidgetV2() {
                 </div>
                 <div className="ai-input-footer">
                   <span className="ai-footer-powered">
-                    <Sparkles size={9} style={{ color: '#6366f1' }} /> Powered by RepairFlow AI
+                    <Sparkles size={9} style={{ color: '#6366f1' }} /> Powered by FixMate AI
                   </span>
                   <a href="tel:18006868" className="ai-hotline-link">
                     <Phone size={9} /> 1800-6868
@@ -426,8 +439,8 @@ const AI_CHAT_STYLES = `
 /* ─── Launcher Container & Gentle Pulsing Glow ─── */
 .ai-launcher-container {
   position: fixed;
-  bottom: 22px;
-  right: 22px;
+  bottom: 18px;
+  right: 18px;
   z-index: 9998;
   display: flex;
   flex-direction: column;
@@ -485,16 +498,15 @@ const AI_CHAT_STYLES = `
 .ai-launcher-btn {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 14px 6px 8px;
+  gap: 9px;
+  padding: 5px 12px 5px 7px;
   border-radius: 26px;
-  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
   border: none;
   cursor: pointer;
   color: #ffffff;
-  box-shadow: 0 6px 18px -2px rgba(79, 70, 229, 0.45);
+  box-shadow: 0 6px 18px -3px rgba(37, 99, 235, 0.42);
   transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
-  animation: softGlow 2.8s ease-in-out infinite;
   position: relative;
 }
 .ai-launcher-btn:hover {

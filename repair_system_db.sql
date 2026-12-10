@@ -20,9 +20,6 @@ SET time_zone = "+00:00";
 --
 -- Database: `repair_system_db`
 --
-DROP DATABASE IF EXISTS `repair_system_db`;
-CREATE DATABASE `repair_system_db` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE `repair_system_db`;
 
 -- --------------------------------------------------------
 

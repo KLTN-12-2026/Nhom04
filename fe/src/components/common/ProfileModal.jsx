@@ -1,15 +1,19 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Modal from './Modal';
 import Button from './Button';
 import Input from './Input';
+import api from '../../api/client';
+import { getApiErrorMessage } from '../../utils/formatters';
 import { useAuth } from '../../context/AuthContext';
 import { authApi } from '../../api/auth.api';
 import { uploadApi } from '../../api/upload.api';
 import toast from 'react-hot-toast';
-import { User, Lock, KeyRound, ShieldCheck, Camera, Upload } from 'lucide-react';
+import { User, Lock, KeyRound, ShieldCheck, Camera } from 'lucide-react';
+
+const getApiOrigin = () => (api?.defaults?.baseURL || 'http://localhost:5000/api').replace(/\/api\/?$/i, '');
 
 export const ProfileModal = ({ isOpen, onClose }) => {
-  const { user, role, refreshUser } = useAuth();
+  const { user, role, refreshUser, updateToken } = useAuth();
   const [activeTab, setActiveTab] = useState('info'); // 'info' | 'password'
 
   // Update profile state
@@ -24,6 +28,13 @@ export const ProfileModal = ({ isOpen, onClose }) => {
   const [submittingPassword, setSubmittingPassword] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
+  useEffect(() => {
+    if (isOpen && user) {
+      setFullName(user.full_name || '');
+      setPhone(user.phone || '');
+    }
+  }, [isOpen, user]);
+
   const handleAvatarChange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -34,7 +45,7 @@ export const ProfileModal = ({ isOpen, onClose }) => {
       toast.success('Cập nhật ảnh đại diện thành công!');
       refreshUser?.();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Lỗi tải ảnh đại diện');
+      toast.error(getApiErrorMessage(err, 'Lỗi tải ảnh đại diện'));
     } finally {
       setUploadingAvatar(false);
     }
@@ -77,8 +88,13 @@ export const ProfileModal = ({ isOpen, onClose }) => {
 
     setSubmittingPassword(true);
     try {
-      await authApi.changePassword(oldPassword, newPassword);
-      toast.success('Đổi mật khẩu thành công! Vui lòng ghi nhớ mật khẩu mới.');
+      const res = await authApi.changePassword(oldPassword, newPassword);
+      const newToken = res?.data?.accessToken;
+      if (newToken) {
+        if (updateToken) updateToken(newToken);
+        else localStorage.setItem('repair_token', newToken);
+      }
+      toast.success('Đổi mật khẩu thành công! Các phiên đăng nhập cũ đã được đăng xuất.');
       setOldPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -137,7 +153,11 @@ export const ProfileModal = ({ isOpen, onClose }) => {
             <div className="flex items-center gap-3.5 p-3 rounded-lg bg-slate-50 border border-slate-200">
               <div className="relative w-14 h-14 rounded-full overflow-hidden bg-blue-100 border border-slate-200 flex items-center justify-center shrink-0">
                 {user?.avatar_url ? (
-                  <img src={`http://localhost:5000${user.avatar_url}`} alt="Avatar" className="w-full h-full object-cover" />
+                  <img
+                    src={user.avatar_url.startsWith('http') ? user.avatar_url : `${getApiOrigin()}${user.avatar_url}`}
+                    alt="Avatar"
+                    className="w-full h-full object-cover"
+                  />
                 ) : (
                   <span className="text-lg font-black text-blue-700">{user?.full_name?.charAt(0) || 'U'}</span>
                 )}

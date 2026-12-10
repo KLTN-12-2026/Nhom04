@@ -6,6 +6,7 @@ const { OrderAttachment, RepairOrder, User, SparePart } = require('../models');
 const { successResponse, createdResponse } = require('../utils/response');
 
 const BASE_UPLOAD_DIR = path.resolve(__dirname, '../../uploads');
+const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
 const ALLOWED_ORDER_FILE_TYPES = new Set([
   'before_repair',
   'after_repair',
@@ -76,7 +77,7 @@ const uploadSingle = async (req, res, next) => {
       return res.status(400).json({ status: 'error', message: 'Vui lòng chọn tệp để tải lên', data: null });
     }
 
-    const subfolder = req.query.folder || req.body.folder || 'orders';
+    const subfolder = req._uploadSubfolder || 'orders';
     const fileUrl = getFileUrl(req.file, subfolder);
 
     return successResponse(res, 'Tải lên tệp thành công', {
@@ -99,7 +100,7 @@ const uploadMultiple = async (req, res, next) => {
       return res.status(400).json({ status: 'error', message: 'Vui lòng chọn ít nhất một tệp để tải lên', data: null });
     }
 
-    const subfolder = req.query.folder || req.body.folder || 'orders';
+    const subfolder = req._uploadSubfolder || 'orders';
     const uploadedFiles = req.files.map((f) => ({
       file_url:  getFileUrl(f, subfolder),
       file_name: decodeUploadedFilename(f.originalname),
@@ -237,7 +238,7 @@ const deleteOrderAttachment = async (req, res, next) => {
 };
 
 // ==============================================================
-// 6. CẬP NHẬT AVATAR TÀI KHOẢN
+// 6. CẬP NHẬT AVATAR TÀI KHOẢN (chỉ chấp nhận tệp hình ảnh)
 // POST /api/upload/avatar
 // ==============================================================
 const updateAvatar = async (req, res, next) => {
@@ -246,15 +247,24 @@ const updateAvatar = async (req, res, next) => {
       return res.status(400).json({ status: 'error', message: 'Vui lòng chọn ảnh đại diện', data: null });
     }
 
+    const ext = path.extname(req.file.originalname || req.file.filename).toLowerCase();
+    if (!ALLOWED_IMAGE_EXTS.has(ext)) {
+      cleanupUploadedFile(req.file);
+      return res.status(400).json({ status: 'error', message: 'Ảnh đại diện chỉ chấp nhận định dạng JPG, PNG, WEBP hoặc GIF', data: null });
+    }
+
     const avatarUrl = `/uploads/avatars/${req.file.filename}`;
     await User.update({ avatar_url: avatarUrl }, { where: { id: req.user.id } });
 
     return successResponse(res, 'Cập nhật ảnh đại diện thành công', { avatar_url: avatarUrl });
-  } catch (err) { next(err); }
+  } catch (err) {
+    cleanupUploadedFile(req.file);
+    next(err);
+  }
 };
 
 // ==============================================================
-// 7. CẬP NHẬT ẢNH CHO LINH KIỆN KHO
+// 7. CẬP NHẬT ẢNH CHO LINH KIỆN KHO (chỉ chấp nhận tệp hình ảnh)
 // POST /api/spare-parts/:id/image
 // ==============================================================
 const updatePartImage = async (req, res, next) => {
@@ -262,6 +272,7 @@ const updatePartImage = async (req, res, next) => {
     const partId = req.params.id;
     const part = await SparePart.findByPk(partId);
     if (!part) {
+      cleanupUploadedFile(req.file);
       return res.status(404).json({ status: 'error', message: 'Không tìm thấy linh kiện', data: null });
     }
 
@@ -269,11 +280,20 @@ const updatePartImage = async (req, res, next) => {
       return res.status(400).json({ status: 'error', message: 'Vui lòng chọn ảnh linh kiện', data: null });
     }
 
+    const ext = path.extname(req.file.originalname || req.file.filename).toLowerCase();
+    if (!ALLOWED_IMAGE_EXTS.has(ext)) {
+      cleanupUploadedFile(req.file);
+      return res.status(400).json({ status: 'error', message: 'Ảnh linh kiện chỉ chấp nhận định dạng JPG, PNG, WEBP hoặc GIF', data: null });
+    }
+
     const imageUrl = `/uploads/parts/${req.file.filename}`;
     await part.update({ image_url: imageUrl });
 
     return successResponse(res, 'Cập nhật ảnh linh kiện thành công', { id: partId, image_url: imageUrl });
-  } catch (err) { next(err); }
+  } catch (err) {
+    cleanupUploadedFile(req.file);
+    next(err);
+  }
 };
 
 module.exports = {

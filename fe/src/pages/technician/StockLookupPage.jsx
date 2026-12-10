@@ -1,24 +1,30 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Package,
   Search,
   RefreshCw,
   AlertTriangle,
   RotateCcw,
-  CheckCircle2,
-  DollarSign,
-  Layers,
-  Image as ImageIcon
 } from 'lucide-react';
 import { inventoryApi } from '../../api/inventory.api';
-import { formatCurrency } from '../../utils/formatters';
+import { API_ORIGIN } from '../../api/client';
+import { formatCurrency, getApiErrorMessage } from '../../utils/formatters';
+import {
+  DEVICE_FILTER_OPTIONS,
+  DEVICE_TYPE_LABELS,
+  classifyCatalogItem,
+  classifyPartCategory,
+  getPartCategoryOptionsForDevice,
+  normalizeCatalogText,
+} from '../../utils/deviceCatalogFilter';
 import toast from 'react-hot-toast';
 
 export const StockLookupPage = () => {
   const [parts, setParts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
-  const [activeTab, setActiveTab] = useState('ALL');
+  const [activeTab, setActiveTab] = useState('all');
+  const [deviceFilter, setDeviceFilter] = useState('all');
 
   useEffect(() => {
     loadParts();
@@ -30,33 +36,59 @@ export const StockLookupPage = () => {
       const res = await inventoryApi.getAll({ limit: 100 });
       setParts(res?.data?.rows || res?.data?.spareParts || res?.data || []);
     } catch (err) {
-      toast.error('Không thể tra cứu linh kiện');
+      toast.error(getApiErrorMessage(err, 'Không thể tra cứu linh kiện'));
     } finally {
       setLoading(false);
     }
   };
 
-  const filteredParts = parts.filter((p) => {
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      const matchName = (p.part_name || '').toLowerCase().includes(q);
-      const matchCode = (p.part_code || `P-${p.id}`).toLowerCase().includes(q);
-      if (!matchName && !matchCode) return false;
+  const deviceScopedParts = useMemo(() => {
+    if (deviceFilter === 'all') return parts;
+    return parts.filter((p) => {
+      const cls = classifyCatalogItem(p);
+      return cls.isUniversal || cls.targetTypes.includes(deviceFilter);
+    });
+  }, [parts, deviceFilter]);
+
+  const categoryTabs = useMemo(() => {
+    const raw = getPartCategoryOptionsForDevice(
+      deviceFilter === 'all' ? null : deviceFilter,
+      deviceScopedParts
+    );
+    return raw.filter((opt) => opt.id === 'all' || opt.count > 0);
+  }, [deviceFilter, deviceScopedParts]);
+
+  useEffect(() => {
+    if (
+      activeTab !== 'all' &&
+      activeTab !== 'LOW_STOCK' &&
+      !categoryTabs.some((t) => t.id === activeTab)
+    ) {
+      setActiveTab('all');
     }
+  }, [activeTab, categoryTabs]);
 
-    const nameLower = (p.part_name || '').toLowerCase();
-    if (activeTab === 'SCREEN' && !nameLower.includes('màn')) return false;
-    if (activeTab === 'BATTERY' && !nameLower.includes('pin')) return false;
-    if (activeTab === 'CAMERA' && !nameLower.includes('camera') && !nameLower.includes('loa')) return false;
-    if (activeTab === 'LOW_STOCK' && p.stock_quantity > 5) return false;
+  const filteredParts = useMemo(() => {
+    const q = normalizeCatalogText(search);
+    return deviceScopedParts.filter((p) => {
+      if (q) {
+        const matchName = normalizeCatalogText(p.part_name || '').includes(q);
+        const matchCode = normalizeCatalogText(p.part_code || `P-${p.id}`).includes(q);
+        if (!matchName && !matchCode) return false;
+      }
 
-    return true;
-  });
+      if (activeTab === 'LOW_STOCK') {
+        if (p.stock_quantity > 5) return false;
+      } else if (activeTab !== 'all') {
+        if (classifyPartCategory(p) !== activeTab) return false;
+      }
+
+      return true;
+    });
+  }, [deviceScopedParts, search, activeTab]);
 
   const countTotal = parts.length;
-  const countScreen = parts.filter(p => (p.part_name || '').toLowerCase().includes('màn')).length;
-  const countBattery = parts.filter(p => (p.part_name || '').toLowerCase().includes('pin')).length;
-  const countLowStock = parts.filter(p => p.stock_quantity <= 5).length;
+  const countLowStock = deviceScopedParts.filter((p) => p.stock_quantity <= 5).length;
 
   return (
     <div className="space-y-4">
@@ -90,58 +122,30 @@ export const StockLookupPage = () => {
         </div>
       </div>
 
-      {/* Tabs Phân Loại */}
+      {/* Tabs Phân Loại Nhóm Linh Kiện Theo Thiết Bị */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-slate-100">
-        <button
-          type="button"
-          onClick={() => setActiveTab('ALL')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
-            activeTab === 'ALL'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
-          }`}
-        >
-          <span>Tất cả</span>
-          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
-            activeTab === 'ALL' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
-          }`}>
-            {countTotal}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('SCREEN')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
-            activeTab === 'SCREEN'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
-          }`}
-        >
-          <span>Màn hình</span>
-          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
-            activeTab === 'SCREEN' ? 'bg-white/20 text-white' : 'bg-blue-100 text-blue-800'
-          }`}>
-            {countScreen}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('BATTERY')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
-            activeTab === 'BATTERY'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
-          }`}
-        >
-          <span>Pin & Nguồn</span>
-          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
-            activeTab === 'BATTERY' ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-800'
-          }`}>
-            {countBattery}
-          </span>
-        </button>
+        {categoryTabs.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+                active
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
+                active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+              }`}>
+                {tab.count}
+              </span>
+            </button>
+          );
+        })}
 
         <button
           type="button"
@@ -162,6 +166,35 @@ export const StockLookupPage = () => {
         </button>
       </div>
 
+      {/* Lọc nhanh theo loại thiết bị */}
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <span className="text-[11px] font-semibold text-slate-500 mr-1">Thiết bị:</span>
+        {DEVICE_FILTER_OPTIONS.map((dt) => {
+          const count =
+            dt.id === 'all'
+              ? parts.length
+              : parts.filter((p) => {
+                  const cls = classifyCatalogItem(p);
+                  return cls.isUniversal || cls.targetTypes.includes(dt.id);
+                }).length;
+          if (dt.id !== 'all' && count === 0) return null;
+          return (
+            <button
+              key={dt.id}
+              type="button"
+              onClick={() => setDeviceFilter(dt.id)}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                deviceFilter === dt.id
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {dt.label} ({count})
+            </button>
+          );
+        })}
+      </div>
+
       {/* Hộp Tìm Kiếm */}
       <div className="bg-white border border-slate-200 rounded-lg p-2.5 shadow-xs flex items-center gap-2">
         <div className="relative flex-1">
@@ -170,15 +203,19 @@ export const StockLookupPage = () => {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm nhanh theo tên linh kiện hoặc mã..."
+            placeholder="Tìm nhanh theo tên linh kiện hoặc mã (không cần dấu)..."
             className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 placeholder-slate-400 focus:bg-white focus:ring-1 focus:ring-blue-500 transition-all"
           />
         </div>
 
-        {search && (
+        {(search || deviceFilter !== 'all' || activeTab !== 'all') && (
           <button
             type="button"
-            onClick={() => setSearch('')}
+            onClick={() => {
+              setSearch('');
+              setDeviceFilter('all');
+              setActiveTab('all');
+            }}
             className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-lg transition-colors flex items-center gap-1 shrink-0"
           >
             <RotateCcw className="h-3 w-3" />
@@ -220,7 +257,7 @@ export const StockLookupPage = () => {
                         <div className="w-9 h-9 rounded bg-slate-100 border border-slate-200 overflow-hidden mx-auto flex items-center justify-center">
                           {part.image_url ? (
                             <img
-                              src={part.image_url.startsWith('http') ? part.image_url : `http://localhost:5000${part.image_url.startsWith('/') ? '' : '/'}${part.image_url}`}
+                              src={part.image_url.startsWith('http') ? part.image_url : `${API_ORIGIN}${part.image_url.startsWith('/') ? '' : '/'}${part.image_url}`}
                               alt={part.part_name}
                               className="w-full h-full object-cover"
                               onError={(e) => {
@@ -236,8 +273,17 @@ export const StockLookupPage = () => {
 
                       <td className="py-2 px-3">
                         <div className="font-bold text-slate-900 text-xs">{part.part_name}</div>
-                        <div className="text-[11px] text-slate-400 font-mono">
-                          P-{part.id}
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className="text-[11px] text-slate-400 font-mono">
+                            {part.part_code || `P-${part.id}`}
+                          </span>
+                          <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-slate-100 text-slate-600">
+                            {(() => {
+                              const cls = classifyCatalogItem(part);
+                              if (cls.isUniversal || cls.targetTypes.length === 0) return 'Dùng chung';
+                              return cls.targetTypes.map((t) => DEVICE_TYPE_LABELS[t] || t).join(' / ');
+                            })()}
+                          </span>
                         </div>
                       </td>
 

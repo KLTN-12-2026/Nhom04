@@ -383,17 +383,17 @@ export const LandingPage = () => {
       {/* ═══════════════════════════════════════════════════════════════════
           SECTION 1 — HERO WITH REAL WORKSHOP BACKGROUND & QUICK BOOKING
       ═══════════════════════════════════════════════════════════════════ */}
-      <section className="relative min-h-[640px] lg:min-h-[690px] flex items-center overflow-hidden">
+      <section className="relative min-h-[600px] lg:min-h-[650px] flex items-center overflow-hidden">
         {/* Real photo background of the technician workshop */}
         <img
           src="/images/hero-workshop-new.jpg"
-          alt="Xưởng kỹ thuật sửa chữa RepairFlow"
+          alt="Xưởng kỹ thuật sửa chữa FixMate"
           className="absolute inset-0 w-full h-full object-cover object-center scale-105"
         />
         {/* Elegant modern dark tech overlay */}
         <div className="absolute inset-0 bg-gradient-to-r from-slate-950/95 via-slate-900/90 to-blue-950/80 backdrop-blur-[1px]" />
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20 relative z-10 w-full">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-12 pb-16 lg:pb-16 relative z-10 w-full">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
             
             {/* Left Content */}
@@ -495,11 +495,11 @@ export const LandingPage = () => {
                       <Sparkles className="w-5 h-5 text-white" />
                     </div>
                     <div>
-                      <h3 className="font-black text-lg text-slate-900 tracking-tight leading-tight">
+                      <h3 className="font-black text-base sm:text-lg text-slate-900 tracking-tight leading-tight">
                         Đặt Lịch Tiếp Nhận Nhanh
                       </h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Tiếp nhận ngay không chờ đợi · <span className="text-blue-600 font-semibold">Giảm 10% phí công</span>
+                      <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 whitespace-nowrap">
+                        Ưu tiên lấy ngay · <span className="text-blue-600 font-semibold">Giảm 10% phí công</span>
                       </p>
                     </div>
                   </div>
@@ -574,6 +574,37 @@ export const LandingPage = () => {
                         placeholder="VD: Vỡ màn hình, chai pin, không lên nguồn..."
                         className="w-full pl-10 pr-3.5 py-2.5 bg-slate-50 hover:bg-slate-100/70 focus:bg-white rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 outline-none border border-slate-200/90 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 transition-all shadow-2xs"
                       />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {['Vỡ màn hình', 'Chai pin', 'Không lên nguồn', 'Vào nước'].map((tag) => {
+                        const active = quickIssue.includes(tag);
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() =>
+                              setQuickIssue((prev) => {
+                                if (!prev) return tag;
+                                if (prev.includes(tag)) {
+                                  return prev
+                                    .split(',')
+                                    .map((s) => s.trim())
+                                    .filter((s) => s !== tag)
+                                    .join(', ');
+                                }
+                                return `${prev}, ${tag}`;
+                              })
+                            }
+                            className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold border transition-colors ${
+                              active
+                                ? 'bg-blue-600 text-white border-blue-600'
+                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-blue-300 hover:text-blue-700'
+                            }`}
+                          >
+                            {active ? `✓ ${tag}` : `+ ${tag}`}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -1132,7 +1163,7 @@ export const LandingPage = () => {
             <div className="lg:col-span-7 space-y-6">
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-500/20 border border-blue-400/30 backdrop-blur-md text-blue-200 text-xs font-semibold">
                 <ShieldCheck className="w-3.5 h-3.5 text-blue-300" />
-                <span>Cam Kết Chất Lượng {settings.store_name || 'RepairFlow'}</span>
+                <span>Cam Kết Chất Lượng {settings.store_name || 'FixMate'}</span>
               </div>
               <h3 className="text-xl sm:text-2xl lg:text-3xl font-black tracking-tight text-white leading-snug">
                 Bảo Vệ Quyền Lợi Tuyệt Đối Cho Thiết Bị Của Bạn
@@ -1197,7 +1228,7 @@ export const LandingPage = () => {
               <div className="relative z-10 rounded-2xl overflow-hidden relative h-32 border border-white/10">
                 <img
                   src="/images/vn-techs-bench.jpg"
-                  alt="Đội ngũ kỹ thuật viên RepairFlow"
+                  alt="Đội ngũ kỹ thuật viên FixMate"
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-transparent flex items-end p-3">
@@ -1221,7 +1252,7 @@ export const LandingPage = () => {
               <span>Phản Hồi Từ Khách Hàng Thực Tế</span>
             </div>
             <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-              Khách Hàng Nói Gì Sau Khi Sửa Máy Tại {settings.store_name || 'RepairFlow'}?
+              Khách Hàng Nói Gì Sau Khi Sửa Máy Tại {settings.store_name || 'FixMate'}?
             </h2>
             <p className="text-xs sm:text-sm text-slate-500 max-w-lg mx-auto font-normal">
               Hơn 15.000 khách hàng cá nhân và doanh nghiệp đã tin tưởng dịch vụ minh bạch tại {branches.length} chi nhánh.
@@ -1281,7 +1312,7 @@ export const LandingPage = () => {
               <div className="lg:col-span-5 relative min-h-[240px] overflow-hidden">
                 <img
                   src="/images/vn-storefront.jpg"
-                  alt="Mặt tiền cơ sở chi nhánh RepairFlow"
+                  alt="Mặt tiền cơ sở chi nhánh FixMate"
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-900/60 to-transparent p-6 sm:p-8 flex flex-col justify-end text-white">

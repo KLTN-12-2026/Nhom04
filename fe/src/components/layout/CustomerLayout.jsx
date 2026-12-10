@@ -38,14 +38,16 @@ export const CustomerLayout = () => {
   const { pathname } = useLocation();
   const navigate = useNavigate();
 
+  useEffect(() => {
+    if (role !== 'Technician') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, [pathname, role]);
+
   // If user is a Technician, automatically redirect them to /tech/tasks
   if (role === 'Technician') {
     return <Navigate to="/tech/tasks" replace />;
   }
-
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' });
-  }, [pathname]);
 
   const currentTab =
     CUSTOMER_TABS.find((t) => (t.exact ? pathname === t.path : pathname.startsWith(t.path))) ||
@@ -57,7 +59,7 @@ export const CustomerLayout = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 font-sans antialiased selection:bg-blue-500 selection:text-white">
+    <div className="min-h-screen flex flex-col bg-[#F5F7FC] text-slate-900 font-sans antialiased selection:bg-blue-500 selection:text-white">
       {/* ── 1. Global Public Header (Identical to Public Web) ────────────────── */}
       <PublicHeader />
 
@@ -95,9 +97,9 @@ export const CustomerLayout = () => {
         </div>
       )}
 
-      {/* ── 2. Customer Portal Hero Account Header (Matching Tech Theme) ────── */}
+      {/* ── 2. Compact Customer Portal Banner (Breathable & Uncluttered) ─── */}
       <section
-        className="relative py-8 sm:py-11 overflow-hidden text-white bg-slate-950"
+        className="relative py-4 sm:py-5 overflow-hidden text-white bg-slate-950"
         style={{
           backgroundImage: "url('/images/bg-breadcrumb-hero.jpg')",
           backgroundSize: 'cover',
@@ -105,13 +107,12 @@ export const CustomerLayout = () => {
         }}
       >
         {/* Dark overlay & tech ambient lights */}
-        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-900/80 to-blue-950/90 pointer-events-none" />
-        <div className="absolute top-0 right-1/4 w-80 h-80 bg-blue-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-1/3 w-60 h-60 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-900/85 to-indigo-950/90 pointer-events-none" />
+        <div className="absolute top-0 right-1/4 w-72 h-72 bg-blue-500/12 rounded-full blur-3xl pointer-events-none" />
 
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           {/* Clean Text Breadcrumb */}
-          <nav className="flex items-center gap-1.5 text-blue-300/80 text-[11px] mb-2.5 font-normal">
+          <nav className="flex items-center gap-1.5 text-blue-300/80 text-[11px] mb-1.5 font-normal">
             <Link to="/" className="hover:text-white transition-colors">
               Trang chủ
             </Link>
@@ -124,10 +125,10 @@ export const CustomerLayout = () => {
           </nav>
 
           {/* Account Profile Greeting Bar */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-            <div className="flex items-center gap-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5">
+            <div className="flex items-center gap-3.5">
               {/* User Avatar with Glowing Ring */}
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 text-white flex items-center justify-center text-xl sm:text-2xl font-black shadow-lg shadow-blue-500/25 ring-2 ring-white/20 shrink-0">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 text-white flex items-center justify-center text-lg sm:text-xl font-black shadow-lg shadow-blue-500/25 ring-2 ring-white/20 shrink-0">
                 {(user?.full_name || '').replace(/\s*\([^)]*\)/g, '').trim().charAt(0)?.toUpperCase() || 'U'}
               </div>
 
@@ -135,7 +136,7 @@ export const CustomerLayout = () => {
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-base sm:text-lg font-bold text-white tracking-tight leading-tight">
-                    {(user?.full_name || '').replace(/\s*\([^)]*\)/g, '').trim() || 'Khách Hàng RepairFlow'}
+                    {(user?.full_name || '').replace(/\s*\([^)]*\)/g, '').trim() || 'Khách Hàng FixMate'}
                   </h1>
                   {role === 'Admin' ? (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-500/30 text-indigo-200 border border-indigo-400/40 text-[11px] font-bold backdrop-blur-md shadow-xs">
@@ -204,7 +205,7 @@ export const CustomerLayout = () => {
       </section>
 
       {/* ── 3. Sticky Consumer Navigation Tab Bar ────────────────────────────── */}
-      <div className="sticky top-18 sm:top-20 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200/80 shadow-2xs">
+      <div className="sticky top-[72px] sm:top-20 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-2xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <nav className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto scrollbar-none py-1">
             {CUSTOMER_TABS.map((tab) => {
@@ -245,8 +246,8 @@ export const CustomerLayout = () => {
         </div>
       </div>
 
-      {/* ── 4. Main Content Area (Within Standard Container: max-w-7xl) ──────── */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-1 min-h-[500px]">
+      {/* ── 4. Main Content Area (Generous bottom room so AI widget never overlaps cards) */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 w-full flex-1 min-h-[500px]">
         <React.Suspense
           fallback={
             <div className="space-y-5 animate-pulse">

@@ -5,7 +5,7 @@ const { sequelize } = require('../config/database');
 const bcrypt = require('bcryptjs');
 
 /**
- * users: id, role_id, full_name, email, password_hash, phone, address, created_at, updated_at
+ * users: id, role_id, full_name, email, password_hash, phone, address, avatar_url, is_active, token_version, password_changed_at, last_login, created_at, updated_at
  */
 const User = sequelize.define('users', {
   id: {
@@ -42,18 +42,31 @@ const User = sequelize.define('users', {
     type: DataTypes.TEXT,
     allowNull: true,
   },
-  // Virtual fields (không có trong DB nhưng thêm cho chức năng)
-  is_active: {
-    type: DataTypes.VIRTUAL,
-    get() { return true; },
-  },
-  last_login: {
-    type: DataTypes.VIRTUAL,
-    get() { return null; },
-  },
   avatar_url: {
     type: DataTypes.STRING(255),
     allowNull: true,
+  },
+  is_active: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: true,
+    comment: 'Trạng thái hoạt động tài khoản (1=Hoạt động, 0=Đã khóa)',
+  },
+  token_version: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 0,
+    comment: 'Phiên bản JWT token — tăng lên khi đổi mật khẩu hoặc khóa tài khoản để thu hồi phiên cũ',
+  },
+  password_changed_at: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    comment: 'Thời điểm đổi mật khẩu gần nhất',
+  },
+  last_login: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    comment: 'Thời điểm đăng nhập gần nhất',
   },
 }, {
   tableName: 'users',
@@ -83,6 +96,7 @@ User.prototype.comparePassword = async function (password) {
 User.prototype.toJSON = function () {
   const values = { ...this.get() };
   delete values.password_hash;
+  delete values.token_version;
   return values;
 };
 

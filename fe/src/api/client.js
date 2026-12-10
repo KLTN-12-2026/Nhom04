@@ -1,7 +1,13 @@
 import axios from 'axios';
 
+const rawApiUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+export const API_BASE_URL = rawApiUrl
+  ? (rawApiUrl.endsWith('/api') ? rawApiUrl : `${rawApiUrl}/api`)
+  : (import.meta.env.PROD ? '/api' : 'http://localhost:5000/api');
+export const API_ORIGIN = API_BASE_URL.replace(/\/api\/?$/i, '');
+
 const api = axios.create({
-  baseURL: 'http://localhost:5000/api',
+  baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -38,10 +44,16 @@ api.interceptors.response.use(
       }
     }
     
-    // Chuẩn hóa thông điệp lỗi cho UI dễ hiển thị
-    const message =
-      error.response?.data?.message ||
+    // Chuẩn hóa thông điệp lỗi cho UI dễ hiển thị (ưu tiên thông báo chi tiết theo trường nếu có)
+    const firstFieldMsg =
       error.response?.data?.errors?.[0]?.message ||
+      (Array.isArray(error.response?.data?.data) ? error.response.data.data[0]?.message : null);
+    const serverMsg = error.response?.data?.message;
+    const message =
+      (serverMsg && firstFieldMsg && !serverMsg.includes(firstFieldMsg)
+        ? `${serverMsg}: ${firstFieldMsg}`
+        : serverMsg) ||
+      firstFieldMsg ||
       error.message ||
       'Đã có lỗi xảy ra. Vui lòng thử lại.';
     

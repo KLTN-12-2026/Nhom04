@@ -74,7 +74,7 @@ export const CustomerWarrantyPage = () => {
         remainingDays: isExpired ? 0 : remainingDays,
         isExpired,
         coveredItems: [...parts, ...services].length > 0 ? [...parts, ...services] : ['Toàn bộ linh kiện và công thợ sửa chữa'],
-        technician: order.technician?.full_name || 'Kỹ thuật viên RepairFlow',
+        technician: order.technician?.full_name || 'Kỹ thuật viên FixMate',
         customerName: order.customer?.full_name || order.customer_name || 'Quý khách hàng',
         customerPhone: order.customer?.phone || order.phone || '',
       };
@@ -516,7 +516,7 @@ export const CustomerWarrantyPage = () => {
                                     </div>
                                     <div>
                                       <p className="font-bold text-slate-800">{item.technician}</p>
-                                      <p className="text-[11px] text-slate-500">Chuyên viên kỹ thuật RepairFlow</p>
+                                      <p className="text-[11px] text-slate-500">Chuyên viên kỹ thuật FixMate</p>
                                     </div>
                                   </div>
                                   <div className="p-2 rounded-xl bg-indigo-50/50 border border-indigo-100 text-[11px] text-indigo-900 mt-2">
@@ -868,7 +868,7 @@ export const CustomerWarrantyPage = () => {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-white text-[11px] font-bold uppercase tracking-wider backdrop-blur-xs">
-                      RepairFlow Official Certificate
+                      FixMate Official Certificate
                     </span>
                     <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${selectedWarranty.isExpired ? 'bg-rose-500/80 text-white' : 'bg-emerald-400 text-emerald-950'}`}>
                       {selectedWarranty.isExpired ? 'Đã hết hạn' : `Còn ${selectedWarranty.remainingDays} ngày`}
@@ -961,7 +961,7 @@ export const CustomerWarrantyPage = () => {
                   <span className="text-[8px] font-mono text-slate-400 mt-0.5">QUÉT XÁC THỰC</span>
                 </div>
                 <div className="text-xs text-slate-600 space-y-1">
-                  <p className="font-bold text-slate-800">Chính sách bảo hành RepairFlow:</p>
+                  <p className="font-bold text-slate-800">Chính sách bảo hành FixMate:</p>
                   <p className="text-[11px] leading-relaxed text-slate-500">
                     Bảo hành 1 đổi 1 miễn phí đối với linh kiện lỗi sản xuất. Quý khách chỉ cần đọc số điện thoại hoặc xuất trình mã thẻ này tại bất kỳ chi nhánh nào thuộc hệ thống để được hỗ trợ nhanh nhất.
                   </p>
@@ -972,7 +972,7 @@ export const CustomerWarrantyPage = () => {
             {/* Modal Footer */}
             <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
               <span className="text-xs text-slate-400 font-mono">
-                RepairFlow Service Guarantee • Hotline: 1900 6868
+                FixMate Service Guarantee • Hotline: 1900 6868
               </span>
 
               <div className="flex items-center gap-2.5 w-full sm:w-auto">

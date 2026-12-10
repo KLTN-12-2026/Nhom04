@@ -20,7 +20,10 @@ router.get('/:id', customerCtrl.getCustomerDetail);
 // PUT /api/customers/:id - Cập nhật thông tin khách hàng
 router.put('/:id', customerCtrl.updateCustomer);
 
-// DELETE /api/customers/:id - Vô hiệu hóa (Admin)
-router.delete('/:id', customerCtrl.deactivateCustomer);
+// PATCH /api/customers/:id/activate - Kích hoạt lại khách hàng (Chỉ Admin)
+router.patch('/:id/activate', checkRole(['Admin']), customerCtrl.activateCustomer);
+
+// DELETE /api/customers/:id - Vô hiệu hóa (Chỉ Admin)
+router.delete('/:id', checkRole(['Admin']), customerCtrl.deactivateCustomer);
 
 module.exports = router;

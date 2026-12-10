@@ -32,8 +32,8 @@ export const DUMMY_SPAM_PHONES = new Set([
 ]);
 
 const SEQUENTIAL_PATTERNS = [
-  '012345', '123456', '234567', '345678', '456789',
-  '987654', '876543', '765432', '654321', '543210',
+  '01234567', '12345678', '23456789',
+  '98765432', '87654321', '76543210',
 ];
 
 export function validatePhone(phone) {

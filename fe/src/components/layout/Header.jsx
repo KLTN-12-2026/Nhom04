@@ -139,7 +139,7 @@ export const Header = ({ onMenuClick, collapsed = false, onToggleCollapse }) => 
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between border-b border-slate-200 bg-white px-3.5 sm:px-6 shadow-xs">
+      <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between border-b border-slate-200/80 bg-white/95 backdrop-blur-md px-3.5 sm:px-6 shadow-[0_1px_3px_0_rgba(15,23,42,0.03)]">
         {/* Left section: Drawer trigger & Breadcrumbs */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           {/* Mobile hamburger */}
@@ -206,19 +206,19 @@ export const Header = ({ onMenuClick, collapsed = false, onToggleCollapse }) => 
         </div>
 
         {/* Center section: Global Quick Search Input */}
-        <div className="hidden lg:flex items-center flex-1 max-w-xs xl:max-w-md mx-4">
-          <form onSubmit={handleQuickSearchSubmit} className="relative w-full">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+        <div className="hidden lg:flex items-center flex-1 max-w-sm xl:max-w-lg mx-4">
+          <form onSubmit={handleQuickSearchSubmit} className="relative w-full group">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 group-focus-within:text-blue-600 transition-colors" />
             <input
               ref={searchInputRef}
               type="text"
               value={quickSearch}
               onChange={(e) => setQuickSearch(e.target.value)}
-              placeholder="Tìm nhanh #ORD, IMEI, khách hàng... (Ctrl + K)"
-              className="w-full pl-8 pr-16 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 placeholder-slate-400 outline-none"
+              placeholder="Tìm mã đơn #RP, SĐT, IMEI hoặc tên máy..."
+              className="w-full pl-9 pr-14 py-1.5 bg-slate-50/90 border border-slate-200/90 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 outline-none focus:bg-white focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15 transition-all"
             />
             <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 pointer-events-none">
-              <span className="text-[10px] font-mono font-semibold bg-white border border-slate-200 rounded px-1 text-slate-400">
+              <span className="text-[10px] font-mono font-semibold bg-white border border-slate-200 rounded-md px-1.5 py-0.2 text-slate-400 shadow-2xs">
                 Ctrl K
               </span>
             </div>

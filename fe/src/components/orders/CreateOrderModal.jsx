@@ -1,10 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Modal from '../common/Modal';
 import Button from '../common/Button';
 import Input, { Select } from '../common/Input';
 import { customersApi } from '../../api/customers.api';
 import { ordersApi } from '../../api/orders.api';
 import { servicesApi } from '../../api/services.api';
+import { formatDeviceDisplayName, getApiErrorMessage } from '../../utils/formatters';
+import {
+  resolveDeviceContext,
+  sortBrandsForCategory,
+  getSuggestedIssuesByCategory,
+  getModelSuggestions,
+} from '../../utils/deviceCatalogFilter';
 import toast from 'react-hot-toast';
 import { PlusCircle, Smartphone } from 'lucide-react';
 
@@ -35,6 +42,17 @@ export const CreateOrderModal = ({ isOpen, onClose, onSuccess }) => {
 
   useEffect(() => {
     if (isOpen) {
+      setSelectedCustomerId('');
+      setSelectedDeviceId('');
+      setIsAddingNewDevice(false);
+      setNewDeviceName('');
+      setNewDeviceModel('');
+      setNewDeviceSerial('');
+      setNewCategoryId('1');
+      setNewBrandId('');
+      setIssueDescription('');
+      setPriority('normal');
+      setCustomerNote('');
       loadInitialData();
     }
   }, [isOpen]);
@@ -53,19 +71,59 @@ export const CreateOrderModal = ({ isOpen, onClose, onSuccess }) => {
     try {
       const [custRes, catRes, brandRes] = await Promise.all([
         customersApi.getAll({ limit: 100 }),
-        servicesApi.getCategories(),
+        servicesApi.getDeviceCategories(),
         servicesApi.getBrands(),
       ]);
-      setCustomers(custRes?.data?.rows || custRes?.data?.data || custRes?.data || []);
-      setCategories(catRes?.data?.data || catRes?.data || []);
-      setBrands(brandRes?.data?.data || brandRes?.data || []);
+      const custList = custRes?.data?.rows || custRes?.data?.data || custRes?.data || [];
+      const catList = catRes?.data?.data || catRes?.data || [];
+      const bndList = brandRes?.data?.data || brandRes?.data || [];
+      setCustomers(Array.isArray(custList) ? custList : []);
+      setCategories(Array.isArray(catList) ? catList : []);
+      setBrands(Array.isArray(bndList) ? bndList : []);
+      if (Array.isArray(catList) && catList.length > 0) {
+        setNewCategoryId(String(catList[0].id));
+      }
+      if (Array.isArray(bndList) && bndList.length > 0) {
+        const sortedFirst = sortBrandsForCategory(bndList, catList?.[0]?.id || 1);
+        if (sortedFirst[0]) setNewBrandId(String(sortedFirst[0].id));
+      }
     } catch (err) {
       console.error(err);
-      toast.error('Không thể tải dữ liệu ban đầu');
+      toast.error(getApiErrorMessage(err, 'Không thể tải dữ liệu ban đầu'));
     } finally {
       setLoading(false);
     }
   };
+
+  const sortedBrands = useMemo(
+    () => sortBrandsForCategory(brands, newCategoryId || 1),
+    [brands, newCategoryId]
+  );
+
+  const activeDeviceCtx = useMemo(() => {
+    if (!isAddingNewDevice && selectedDeviceId) {
+      const dev = devices.find((d) => String(d.id) === String(selectedDeviceId));
+      if (dev) return resolveDeviceContext(dev);
+    }
+    const catObj = categories.find((c) => String(c.id) === String(newCategoryId));
+    const bndObj = brands.find((b) => String(b.id) === String(newBrandId));
+    return resolveDeviceContext({
+      category_id: newCategoryId || 1,
+      category_name: catObj?.category_name || '',
+      brand_name: bndObj?.brand_name || '',
+      model_name: newDeviceName || newDeviceModel,
+    });
+  }, [isAddingNewDevice, selectedDeviceId, devices, categories, brands, newCategoryId, newBrandId, newDeviceName, newDeviceModel]);
+
+  const suggestedIssues = useMemo(
+    () => getSuggestedIssuesByCategory(activeDeviceCtx),
+    [activeDeviceCtx]
+  );
+
+  const suggestedModels = useMemo(() => {
+    const bndObj = brands.find((b) => String(b.id) === String(newBrandId));
+    return getModelSuggestions(activeDeviceCtx, bndObj?.brand_name || '');
+  }, [activeDeviceCtx, brands, newBrandId]);
 
   const loadCustomerDevices = async (customerId) => {
     try {
@@ -136,7 +194,7 @@ export const CreateOrderModal = ({ isOpen, onClose, onSuccess }) => {
       onSuccess?.();
       onClose();
     } catch (err) {
-      toast.error(err.message || 'Lỗi khi tạo đơn');
+      toast.error(getApiErrorMessage(err, 'Lỗi khi tạo đơn'));
     } finally {
       setSubmitting(false);
     }
@@ -202,6 +260,7 @@ export const CreateOrderModal = ({ isOpen, onClose, onSuccess }) => {
               )}
             </div>
 
+            {loading && <div className="text-[11px] text-slate-400">Đang nạp danh bạ khách hàng & danh mục...</div>}
             {!isAddingNewDevice && devices.length > 0 ? (
               <Select
                 value={selectedDeviceId}
@@ -209,7 +268,7 @@ export const CreateOrderModal = ({ isOpen, onClose, onSuccess }) => {
               >
                 {devices.map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.device_name} ({d.model}) - Serial: {d.serial_number || 'N/A'}
+                    {formatDeviceDisplayName(d.brand?.brand_name, d.model_name || d.device_name)} — Serial: {d.serial_number || 'N/A'}
                   </option>
                 ))}
               </Select>
@@ -217,19 +276,33 @@ export const CreateOrderModal = ({ isOpen, onClose, onSuccess }) => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                 <div className="sm:col-span-2">
                   <Input
-                    label="Tên Thiết Bị (VD: iPhone 13 Pro Max) *"
+                    label="Tên Thiết Bị (VD: iPhone 15 Pro, Dell XPS 15) *"
                     value={newDeviceName}
                     onChange={(e) => setNewDeviceName(e.target.value)}
                     placeholder="Nhập tên thiết bị"
                   />
+                  {suggestedModels.length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {suggestedModels.slice(0, 4).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setNewDeviceName(m)}
+                          className={`micro-chip ${newDeviceName === m ? 'micro-chip-active' : 'micro-chip-default'}`}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <Select
-                    label="Danh Mục *"
+                    label="Loại Thiết Bị *"
                     value={newCategoryId}
                     onChange={(e) => setNewCategoryId(e.target.value)}
                   >
-                    <option value="">-- Chọn danh mục --</option>
+                    <option value="">-- Chọn loại thiết bị --</option>
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.category_name}
@@ -244,7 +317,7 @@ export const CreateOrderModal = ({ isOpen, onClose, onSuccess }) => {
                     onChange={(e) => setNewBrandId(e.target.value)}
                   >
                     <option value="">-- Chọn thương hiệu --</option>
-                    {brands.map((b) => (
+                    {sortedBrands.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.brand_name}
                       </option>
@@ -276,7 +349,7 @@ export const CreateOrderModal = ({ isOpen, onClose, onSuccess }) => {
         <div>
           <div className="flex items-center justify-between mb-1">
             <label className="block text-xs font-bold text-slate-700">
-              Hiện tượng lỗi * (tối thiểu 10 ký tự)
+              Hiện tượng lỗi * ({activeDeviceCtx.deviceTypeLabel} — tối thiểu 10 ký tự)
             </label>
             {issueDescription && (
               <button
@@ -292,22 +365,11 @@ export const CreateOrderModal = ({ isOpen, onClose, onSuccess }) => {
             rows={2}
             value={issueDescription}
             onChange={(e) => setIssueDescription(e.target.value)}
-            placeholder="Chọn nhanh lỗi bên dưới hoặc tự nhập..."
+            placeholder="Chọn nhanh lỗi phù hợp bên dưới hoặc tự nhập..."
             className="w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-600"
           />
           <div className="flex flex-wrap gap-1 mt-1.5">
-            {[
-              'Vỡ kính',
-              'Sọc màn',
-              'Chảy mực',
-              'Liệt cảm ứng',
-              'Mất nguồn',
-              'Treo logo',
-              'Chai pin',
-              'Không sạc',
-              'Rung camera',
-              'Vào nước',
-            ].map((s) => {
+            {suggestedIssues.map((s) => {
               const isSelected = issueDescription.includes(s);
               return (
                 <button

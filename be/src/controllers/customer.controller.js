@@ -24,8 +24,15 @@ const getCustomerDetail = async (req, res, next) => {
 
 const updateCustomer = async (req, res, next) => {
   try {
-    const customer = await customerSvc.updateCustomer(req.params.id, req.body);
+    const customer = await customerSvc.updateCustomer(req.params.id, req.body, req.user);
     return successResponse(res, 'Cập nhật thông tin khách hàng thành công', customer);
+  } catch (err) { next(err); }
+};
+
+const activateCustomer = async (req, res, next) => {
+  try {
+    const result = await customerSvc.activateCustomer(req.params.id);
+    return successResponse(res, result.message, result.customer);
   } catch (err) { next(err); }
 };
 
@@ -36,4 +43,4 @@ const deactivateCustomer = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-module.exports = { getAllCustomers, getCustomerDetail, updateCustomer, deactivateCustomer };
+module.exports = { getAllCustomers, getCustomerDetail, updateCustomer, activateCustomer, deactivateCustomer };

@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Bell, PackagePlus, UserCheck, RefreshCw, AlertTriangle, Star, CheckCircle, ExternalLink } from 'lucide-react';
 import { useAuth } from './AuthContext';
 import { notificationsApi } from '../api/notifications.api';
+import { API_ORIGIN } from '../api/client';
 
 const NotificationContext = createContext(null);
 
@@ -96,7 +97,7 @@ export const NotificationProvider = ({ children }) => {
       return;
     }
 
-    const socketUrl = import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:5000';
+    const socketUrl = API_ORIGIN || window.location.origin;
     const newSocket = io(socketUrl, {
       auth: { token },
       transports: ['websocket', 'polling'],

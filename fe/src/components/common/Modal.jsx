@@ -34,9 +34,9 @@ export const Modal = ({
         onClick={onClose}
       />
 
-      <div className="flex min-h-full items-center justify-center p-3 sm:p-4 text-center print:p-0 print:block">
+      <div className="relative z-10 flex min-h-full items-center justify-center p-3 sm:p-4 text-center print:static print:p-0 print:block">
         <div
-          className={`w-full ${maxWidth} transform overflow-hidden rounded-lg bg-white text-left align-middle shadow-lg transition-all border border-slate-200 flex flex-col max-h-[90vh] print:max-h-none print:overflow-visible print:shadow-none print:border-0 print:rounded-none print:max-w-none print:w-full`}
+          className={`w-full ${maxWidth} overflow-hidden rounded-xl bg-white text-left align-middle shadow-lg transition-all border border-slate-200 flex flex-col max-h-[90vh] print:max-h-none print:overflow-visible print:shadow-none print:border-0 print:rounded-none print:max-w-none print:w-full`}
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}

@@ -23,10 +23,11 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { authApi } from '../../api/auth.api';
+import { getApiErrorMessage } from '../../utils/formatters';
 import toast from 'react-hot-toast';
 
 export const CustomerSettingsPage = () => {
-  const { user, refreshUser, logout } = useAuth();
+  const { user, refreshUser, logout, updateToken } = useAuth();
 
   // Active Tab: 'profile' | 'password' | 'notifications'
   const [activeTab, setActiveTab] = useState('profile');
@@ -123,8 +124,7 @@ export const CustomerSettingsPage = () => {
       setProfileDirty(false);
       toast.success('Cập nhật hồ sơ tài khoản thành công!');
     } catch (err) {
-      const msg = err.response?.data?.message || err.message || 'Lỗi khi lưu thông tin hồ sơ';
-      toast.error(msg);
+      toast.error(getApiErrorMessage(err, 'Lỗi khi lưu thông tin hồ sơ'));
     } finally {
       setProfileSaving(false);
     }
@@ -152,20 +152,24 @@ export const CustomerSettingsPage = () => {
 
     setPasswordSaving(true);
     try {
-      await authApi.changePassword(
+      const res = await authApi.changePassword(
         passwordForm.current_password,
         passwordForm.new_password,
         passwordForm.confirm_password
       );
-      toast.success('Đổi mật khẩu thành công! Mật khẩu mới đã được áp dụng.');
+      const newToken = res?.data?.accessToken;
+      if (newToken) {
+        if (updateToken) updateToken(newToken);
+        else localStorage.setItem('repair_token', newToken);
+      }
+      toast.success('Đổi mật khẩu thành công! Các phiên đăng nhập cũ đã được đăng xuất.');
       setPasswordForm({
         current_password: '',
         new_password: '',
         confirm_password: '',
       });
     } catch (err) {
-      const msg = err.response?.data?.message || err.message || 'Mật khẩu hiện tại không chính xác';
-      toast.error(msg);
+      toast.error(getApiErrorMessage(err, 'Mật khẩu hiện tại không chính xác'));
     } finally {
       setPasswordSaving(false);
     }
@@ -616,7 +620,7 @@ export const CustomerSettingsPage = () => {
             <div className="border-b border-slate-100 pb-4 mb-5">
               <h2 className="text-base font-bold text-slate-900">Tùy Chọn Nhận Thông Báo</h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Cài đặt cách thức bạn muốn nhận cập nhật về đơn sửa chữa và bảo hành từ hệ thống RepairFlow
+                Cài đặt cách thức bạn muốn nhận cập nhật về đơn sửa chữa và bảo hành từ hệ thống FixMate
               </p>
             </div>
 

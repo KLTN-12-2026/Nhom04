@@ -30,6 +30,7 @@ const updateUserSchema = Joi.object({
   phone:     Joi.string().pattern(/^(0|\+84)[0-9]{9}$/).optional().allow('', null),
   address:   Joi.string().max(500).optional().allow('', null),
   role_id:   Joi.number().integer().valid(1, 2, 3).optional(),
+  is_active: Joi.boolean().optional(),
 });
 
 module.exports = { createUserSchema, updateUserSchema };

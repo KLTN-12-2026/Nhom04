@@ -42,6 +42,11 @@ import { brandsApi } from '../../api/brands.api';
 import { useSettings } from '../../context/SettingsContext';
 import { useAuth } from '../../context/AuthContext';
 import { formatCurrency } from '../../utils/formatters';
+import {
+  classifyCatalogItem,
+  inferDeviceCategoryFromService,
+  normalizeCatalogText,
+} from '../../utils/deviceCatalogFilter';
 
 // 6 Danh mục thiết bị chính với icon và từ khóa thông minh
 const DEVICE_QUICK_TABS = [
@@ -49,8 +54,8 @@ const DEVICE_QUICK_TABS = [
   { id: 'phone', label: 'Điện Thoại', icon: Smartphone, keyword: 'iphone,samsung,oled,điện thoại,xiaomi,oppo,vivo,pixel,redmi' },
   { id: 'laptop', label: 'Laptop & MacBook', icon: Laptop, keyword: 'laptop,macbook,dell,asus,hp,lenovo,thinkpad,tuf,rog,acer,msi' },
   { id: 'tablet', label: 'Máy Tính Bảng', icon: Tablet, keyword: 'ipad,tablet,tab,máy tính bảng' },
-  { id: 'pc', label: 'PC Gaming & Cây Máy', icon: Monitor, keyword: 'pc,máy bàn,case,gaming,mainboard,nguồn,gpu,vga,ram,cpu' },
-  { id: 'audio', label: 'Smartwatch & Âm Thanh', icon: Watch, keyword: 'watch,đồng hồ,tai nghe,airpods,loa,sony,sound' },
+  { id: 'pc', label: 'PC & Máy Bàn', icon: Monitor, keyword: 'pc,máy bàn,case,gaming,mainboard,nguồn,gpu,vga,ram,cpu' },
+  { id: 'audio', label: 'Watch & Âm Thanh', icon: Watch, keyword: 'watch,đồng hồ,tai nghe,airpods,loa,sony,sound' },
 ];
 
 // Khung giá nhanh
@@ -169,33 +174,65 @@ export const PublicServicesPage = () => {
 
   // Device counts calculation
   const deviceCounts = useMemo(() => {
-    const counts = { all: services.length };
+    const visibleServices = services.filter((s) => !/\btest\b/i.test(s.service_name || ''));
+    const counts = { all: visibleServices.length };
     DEVICE_QUICK_TABS.forEach((tab) => {
       if (tab.id === 'all') return;
-      const kws = tab.keyword.toLowerCase().split(',');
-      const count = services.filter((s) => {
-        const name = (s.service_name || '').toLowerCase();
-        const desc = (s.description || '').toLowerCase();
-        return kws.some((kw) => name.includes(kw) || desc.includes(kw));
+      counts[tab.id] = visibleServices.filter((s) => {
+        const cls = classifyCatalogItem(s);
+        if (cls.isUniversal) return true;
+        if (tab.id === 'audio') {
+          return cls.targetTypes.includes('audio') || cls.targetTypes.includes('watch');
+        }
+        return cls.targetTypes.includes(tab.id);
       }).length;
-      counts[tab.id] = count;
     });
     return counts;
   }, [services]);
 
+  // Service categories tương ứng thiết bị đang chọn
+  const visibleServiceCategories = useMemo(() => {
+    const visibleServices = services.filter((s) => !/\btest\b/i.test(s.service_name || ''));
+    if (activeDeviceTab === 'all') return serviceCategories;
+    const deviceServices = visibleServices.filter((srv) => {
+      const cls = classifyCatalogItem(srv);
+      if (cls.isUniversal) return true;
+      if (activeDeviceTab === 'audio') {
+        return cls.targetTypes.includes('audio') || cls.targetTypes.includes('watch');
+      }
+      return cls.targetTypes.includes(activeDeviceTab);
+    });
+    return serviceCategories.filter((cat) =>
+      deviceServices.some((s) => String(s.category_id) === String(cat.id))
+    );
+  }, [services, serviceCategories, activeDeviceTab]);
+
+  useEffect(() => {
+    if (
+      selectedServiceCatId !== 'all' &&
+      !visibleServiceCategories.some((c) => String(c.id) === String(selectedServiceCatId))
+    ) {
+      setSelectedServiceCatId('all');
+    }
+  }, [selectedServiceCatId, visibleServiceCategories]);
+
   // Filter logic
   const filteredServices = useMemo(() => {
+    const kwNorm = normalizeCatalogText(keyword);
     return services.filter((srv) => {
-      // 1. Lọc theo Device Tab
+      if (/\btest\b/i.test(srv.service_name || '') && !kwNorm.includes('test')) {
+        return false;
+      }
+
+      // 1. Lọc theo Device Tab bằng phân loại thông minh
       if (activeDeviceTab !== 'all') {
-        const tabCfg = DEVICE_QUICK_TABS.find((t) => t.id === activeDeviceTab);
-        if (tabCfg && tabCfg.keyword) {
-          const keywords = tabCfg.keyword.toLowerCase().split(',');
-          const nameLower = (srv.service_name || '').toLowerCase();
-          const descLower = (srv.description || '').toLowerCase();
-          const matchTab = keywords.some((kw) => nameLower.includes(kw) || descLower.includes(kw));
-          if (!matchTab) return false;
-        }
+        const cls = classifyCatalogItem(srv);
+        const matchTab =
+          cls.isUniversal ||
+          (activeDeviceTab === 'audio'
+            ? cls.targetTypes.includes('audio') || cls.targetTypes.includes('watch')
+            : cls.targetTypes.includes(activeDeviceTab));
+        if (!matchTab) return false;
       }
 
       // 2. Lọc theo Danh mục dịch vụ (Service Category)
@@ -217,11 +254,10 @@ export const PublicServicesPage = () => {
       }
 
       // 4. Lọc theo Từ khóa tìm kiếm
-      if (keyword.trim()) {
-        const kw = keyword.trim().toLowerCase();
-        const matchName = (srv.service_name || '').toLowerCase().includes(kw);
-        const matchDesc = (srv.description || '').toLowerCase().includes(kw);
-        const matchCat = (srv.category?.category_name || '').toLowerCase().includes(kw);
+      if (kwNorm) {
+        const matchName = normalizeCatalogText(srv.service_name || '').includes(kwNorm);
+        const matchDesc = normalizeCatalogText(srv.description || '').includes(kwNorm);
+        const matchCat = normalizeCatalogText(srv.category?.category_name || '').includes(kwNorm);
         if (!matchName && !matchDesc && !matchCat) {
           return false;
         }
@@ -274,7 +310,7 @@ export const PublicServicesPage = () => {
   };
 
   return (
-    <div className="bg-slate-50 bg-subtle-grid min-h-screen pb-16">
+    <div className="bg-slate-50 bg-subtle-grid min-h-screen pb-24">
       {/* ── Breadcrumb Hero Banner (Sleek Tech Gradient) ────────────────────── */}
       <section
         className="relative py-8 sm:py-12 overflow-hidden text-white bg-slate-950"
@@ -460,13 +496,13 @@ export const PublicServicesPage = () => {
             </div>
           </div>
 
-          {/* Service Category & Price Range Filter Pills */}
-          <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {/* Service Category & Price Range Filter Pills (Clean wrapped multi-row, no horizontal clipping) */}
+          <div className="pt-3.5 border-t border-slate-100 space-y-2.5">
             {/* Service Category Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider shrink-0 mr-1 flex items-center gap-1">
                 <Filter className="w-3 h-3" />
-                Loại Dịch Vụ:
+                Hạng mục:
               </span>
               <button
                 type="button"
@@ -479,7 +515,7 @@ export const PublicServicesPage = () => {
               >
                 Tất cả
               </button>
-              {serviceCategories.map((cat) => (
+              {visibleServiceCategories.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
@@ -496,9 +532,9 @@ export const PublicServicesPage = () => {
             </div>
 
             {/* Price Filter Chips */}
-            <div className="flex items-center gap-1.5 shrink-0 overflow-x-auto">
+            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100/70">
               <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider shrink-0 mr-1">
-                Mức Giá:
+                Khoảng giá:
               </span>
               {PRICE_RANGES.map((r) => (
                 <button
@@ -508,7 +544,7 @@ export const PublicServicesPage = () => {
                   className={`whitespace-nowrap px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all border ${
                     selectedPriceRange === r.id
                       ? 'bg-blue-50 border-blue-300 text-blue-700 font-bold'
-                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                      : 'bg-white border-slate-200/70 text-slate-500 hover:text-slate-800 hover:border-slate-300'
                   }`}
                 >
                   {r.label}
@@ -717,7 +753,7 @@ export const PublicServicesPage = () => {
                         to={getBookingUrl({
                           serviceId: srv.id,
                           serviceName: srv.service_name,
-                          category: srv.category_id || 1,
+                          category: inferDeviceCategoryFromService(srv),
                         })}
                         className="flex-1 py-2.5 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-all duration-200 flex items-center justify-center gap-1.5 shadow-sm shadow-blue-500/20 active:scale-95"
                       >
@@ -851,7 +887,7 @@ export const PublicServicesPage = () => {
                               to={getBookingUrl({
                                 serviceId: srv.id,
                                 serviceName: srv.service_name,
-                                category: srv.category_id || 1,
+                                category: inferDeviceCategoryFromService(srv),
                               })}
                               className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1"
                             >
@@ -1096,7 +1132,7 @@ export const PublicServicesPage = () => {
             {/* Security & Customer Note */}
             <div className="p-3 rounded-xl bg-amber-50 text-[11px] text-amber-900 space-y-1 border border-amber-200/60">
               <strong>Lưu ý bảo vệ dữ liệu:</strong>
-              <p>Hệ thống RepairFlow cam kết bảo mật 100% dữ liệu cá nhân. Khách hàng được bàn giao lại toàn bộ linh kiện cũ đã thay thế để đối chứng.</p>
+              <p>Hệ thống FixMate cam kết bảo mật 100% dữ liệu cá nhân. Khách hàng được bàn giao lại toàn bộ linh kiện cũ đã thay thế để đối chứng.</p>
             </div>
 
             {/* Modal Actions */}
@@ -1112,6 +1148,7 @@ export const PublicServicesPage = () => {
                 to={getBookingUrl({
                   serviceId: detailModalService.id,
                   serviceName: detailModalService.service_name,
+                  category: inferDeviceCategoryFromService(detailModalService),
                 })}
                 className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors flex items-center gap-1.5 shadow-md shadow-blue-600/20"
               >

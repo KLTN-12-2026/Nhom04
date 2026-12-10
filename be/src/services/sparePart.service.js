@@ -1,6 +1,7 @@
 'use strict';
 
-const { Op } = require('sequelize');
+const { Op, literal } = require('sequelize');
+const { sequelize } = require('../config/database');
 const { SparePart } = require('../models');
 const { getPagination, buildPaginationMeta } = require('../utils/pagination');
 
@@ -55,15 +56,37 @@ const remove = async (id) => {
 };
 
 const updateStock = async (id, quantityChange) => {
-  const part = await getById(id);
-  const newQty = part.stock_quantity + quantityChange;
-  if (newQty < 0) {
-    const err = new Error(`Linh kiện '${part.part_name}' không đủ số lượng tồn kho`);
+  const delta = parseInt(quantityChange, 10);
+  if (!Number.isFinite(delta)) {
+    const err = new Error('Số lượng thay đổi tồn kho không hợp lệ');
     err.statusCode = 400;
     throw err;
   }
-  await part.update({ stock_quantity: newQty });
-  return part.reload();
+
+  const transaction = await sequelize.transaction();
+  try {
+    const part = await SparePart.findByPk(id, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!part) {
+      const err = new Error('Không tìm thấy linh kiện');
+      err.statusCode = 404;
+      throw err;
+    }
+    const newQty = part.stock_quantity + delta;
+    if (newQty < 0) {
+      const err = new Error(`Linh kiện '${part.part_name}' không đủ số lượng tồn kho`);
+      err.statusCode = 400;
+      throw err;
+    }
+    await part.update({ stock_quantity: newQty }, { transaction });
+    await transaction.commit();
+    return part.reload();
+  } catch (err) {
+    await transaction.rollback();
+    throw err;
+  }
 };
 
 const setStock = async (id, newQuantity) => {

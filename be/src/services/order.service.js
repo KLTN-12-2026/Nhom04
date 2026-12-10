@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const { Op, literal } = require('sequelize');
 const { sequelize }   = require('../config/database');
 const {
@@ -78,7 +79,7 @@ const findBestTechnicianCandidate = async ({
   const issue = (issueDescription || '').toLowerCase();
 
   const technicians = await User.findAll({
-    where: { role_id: 2 },
+    where: { role_id: 2, is_active: true },
     attributes: ['id', 'full_name', 'email', 'phone'],
     order: [['id', 'ASC']],
   });
@@ -147,10 +148,85 @@ const findBestTechnicianCandidate = async ({
 };
 
 // ======================================================
+// HELPERS: BẢO MẬT & ẨN THÔNG TIN NHẠY CẢM CHO CÔNG KHAI / KHÁCH HÀNG
+// ======================================================
+const getRoleName = (user) => {
+  if (!user) return null;
+  if (typeof user.role === 'string') return user.role;
+  if (user.role?.role_name) return user.role.role_name;
+  if (user.role_id === 1) return 'Admin';
+  if (user.role_id === 2) return 'Technician';
+  if (user.role_id === 3) return 'Customer';
+  return null;
+};
+
+const maskPhone = (phone) => {
+  if (!phone) return null;
+  const digits = String(phone).replace(/\s+/g, '');
+  if (digits.length < 7) return '***';
+  return `${digits.slice(0, 3)}****${digits.slice(-3)}`;
+};
+
+const sanitizePublicOrder = (order) => {
+  const plain = order && typeof order.toJSON === 'function' ? order.toJSON() : { ...order };
+  const hasPasscode = Boolean(plain.passcode);
+
+  // Loại bỏ tuyệt đối thông tin nhạy cảm & nội bộ khỏi endpoint công khai
+  delete plain.passcode;
+  delete plain.internal_tech_notes;
+  delete plain.vat_tax_code;
+  delete plain.vat_company_name;
+  delete plain.vat_company_address;
+  plain.has_passcode = hasPasscode;
+
+  if (plain.customer) {
+    plain.customer = {
+      id:        plain.customer.id,
+      full_name: plain.customer.full_name,
+      phone:     maskPhone(plain.customer.phone),
+    };
+  }
+  if (plain.technician) {
+    plain.technician = {
+      id:        plain.technician.id,
+      full_name: plain.technician.full_name,
+      phone:     plain.technician.phone,
+    };
+  }
+  if (Array.isArray(plain.statusHistory)) {
+    plain.statusHistory = plain.statusHistory.map((h) => ({
+      id:         h.id,
+      order_id:   h.order_id,
+      status_id:  h.status_id,
+      status:     h.status,
+      note:       h.note,
+      created_at: h.created_at,
+      updatedBy:  h.updatedBy ? { id: h.updatedBy.id, full_name: h.updatedBy.full_name } : null,
+    }));
+  }
+  return plain;
+};
+
+const sanitizeCustomerOrder = (order) => {
+  const plain = order && typeof order.toJSON === 'function' ? order.toJSON() : { ...order };
+  delete plain.internal_tech_notes;
+  return plain;
+};
+
+// ======================================================
 // TẠO ĐƠN SỬA CHỮA (Tự động gán KTV phù hợp nếu chưa có)
 // ======================================================
-const createOrder = async (customerId, data) => {
+const createOrder = async (customerId, data, currentUser = null) => {
   const { device_id, issue_description, appointment_date, priority, customer_note, estimated_cost } = data;
+  const callerRole = getRoleName(currentUser);
+  const isCustomerCaller = callerRole === 'Customer';
+
+  // TC-27: Chặn IDOR — Khách hàng không được phép tạo đơn đứng tên khách hàng khác
+  if (isCustomerCaller && data.customer_id !== undefined && data.customer_id !== null && Number(data.customer_id) !== Number(customerId)) {
+    const err = new Error('Bạn không có quyền tạo đơn sửa chữa cho khách hàng khác');
+    err.statusCode = 403;
+    throw err;
+  }
 
   // Kiểm tra mô tả lỗi hợp lệ
   if (issue_description && issue_description.trim()) {
@@ -172,7 +248,9 @@ const createOrder = async (customerId, data) => {
     }
   }
 
-  const finalCustomerId = (data.customer_id) ? Number(data.customer_id) : Number(customerId);
+  const finalCustomerId = isCustomerCaller
+    ? Number(customerId)
+    : (data.customer_id ? Number(data.customer_id) : Number(customerId));
 
   let finalDeviceId = data.device_id ? Number(data.device_id) : null;
   if (!finalDeviceId) {
@@ -203,6 +281,12 @@ const createOrder = async (customerId, data) => {
     if (!device) {
       const err = new Error('Thiết bị không tồn tại');
       err.statusCode = 400;
+      throw err;
+    }
+    // Chặn IDOR theo device_id: khách hàng chỉ được dùng thiết bị thuộc sở hữu của mình
+    if (isCustomerCaller && Number(device.user_id) !== Number(customerId)) {
+      const err = new Error('Bạn không có quyền tạo đơn cho thiết bị của khách hàng khác');
+      err.statusCode = 403;
       throw err;
     }
   }
@@ -241,7 +325,7 @@ const createOrder = async (customerId, data) => {
   const categoryName = targetDevice?.category?.category_name || '';
   const modelName = targetDevice?.model_name || data.model_name || 'Thiết bị';
 
-  let assignedTechId = data.technician_id ? Number(data.technician_id) : null;
+  let assignedTechId = (!isCustomerCaller && data.technician_id) ? Number(data.technician_id) : null;
   let autoAssignResult = null;
 
   if (!assignedTechId) {
@@ -268,6 +352,20 @@ const createOrder = async (customerId, data) => {
       ? JSON.stringify(data.initial_condition_checklist)
       : (data.initial_condition_checklist || null);
 
+    const safeDeposit = isCustomerCaller ? 0 : (Number(data.deposit_amount) || 0);
+    const safePaymentStatus = isCustomerCaller
+      ? 'unpaid'
+      : (data.payment_status || (safeDeposit > 0 ? 'partially_paid' : 'unpaid'));
+    const safeInternalNote = isCustomerCaller
+      ? [
+          customer_note ? `[Ghi chú khách hàng] ${customer_note}` : null,
+          autoAssignResult ? `[AI Tự Động Phân KTV] ${autoAssignResult.bestCandidate.full_name} (${autoAssignResult.bestCandidate.specialty})` : null,
+        ].filter(Boolean).join(' | ') || null
+      : [
+          data.internal_tech_notes,
+          autoAssignResult ? `[AI Tự Động Phân KTV] ${autoAssignResult.bestCandidate.full_name} (${autoAssignResult.bestCandidate.specialty})` : null,
+        ].filter(Boolean).join(' | ') || null;
+
     const order = await RepairOrder.create({
       order_code,
       customer_id:                 finalCustomerId,
@@ -275,21 +373,18 @@ const createOrder = async (customerId, data) => {
       device_id:                   finalDeviceId,
       status_id:                   finalStatusId,
       issue_description,
-      total_cost:                  data.total_cost || estimated_cost || 0,
+      total_cost:                  isCustomerCaller ? (estimated_cost || 0) : (data.total_cost || estimated_cost || 0),
       expected_completion:         appointment_date || null,
       passcode:                    data.passcode || null,
       initial_condition_checklist: initialCondition,
-      deposit_amount:              data.deposit_amount || 0,
+      deposit_amount:              safeDeposit,
       payment_method:              data.payment_method || 'cash',
-      payment_status:              data.payment_status || (data.deposit_amount > 0 ? 'partially_paid' : 'unpaid'),
+      payment_status:              safePaymentStatus,
       customer_sim_card:           data.customer_sim_card ? true : false,
       customer_memory_card:        data.customer_memory_card ? true : false,
-      internal_tech_notes:         [
-        data.internal_tech_notes,
-        autoAssignResult ? `[AI Tự Động Phân KTV] ${autoAssignResult.bestCandidate.full_name} (${autoAssignResult.bestCandidate.specialty})` : null,
-      ].filter(Boolean).join(' | ') || null,
-      warranty_period_months:      data.warranty_period_months || 6,
-      warranty_expiry_date:        data.warranty_expiry_date || null,
+      internal_tech_notes:         safeInternalNote,
+      warranty_period_months:      isCustomerCaller ? 6 : (data.warranty_period_months ?? 6),
+      warranty_expiry_date:        isCustomerCaller ? null : (data.warranty_expiry_date || null),
       imei:                        data.imei || null,
       device_color:                data.device_color || null,
       device_capacity:             data.device_capacity || null,
@@ -298,20 +393,20 @@ const createOrder = async (customerId, data) => {
       included_accessories:        data.included_accessories || null,
       customer_backup_consent:     data.customer_backup_consent !== undefined ? Boolean(data.customer_backup_consent) : true,
       is_urgent:                   Boolean(data.is_urgent),
-      technician_diagnosis:        data.technician_diagnosis || null,
-      repair_method:               data.repair_method || null,
+      technician_diagnosis:        isCustomerCaller ? null : (data.technician_diagnosis || null),
+      repair_method:               isCustomerCaller ? null : (data.repair_method || null),
       estimated_duration_minutes:  data.estimated_duration_minutes || 60,
-      labor_cost:                  data.labor_cost || 0,
-      parts_cost:                  data.parts_cost || 0,
-      discount_amount:             data.discount_amount || 0,
-      vat_tax_percent:             data.vat_tax_percent || 0,
+      labor_cost:                  isCustomerCaller ? 0 : (data.labor_cost || 0),
+      parts_cost:                  isCustomerCaller ? 0 : (data.parts_cost || 0),
+      discount_amount:             isCustomerCaller ? 0 : (data.discount_amount || 0),
+      vat_tax_percent:             isCustomerCaller ? 0 : (data.vat_tax_percent || 0),
       vat_company_name:            data.vat_company_name || null,
       vat_tax_code:                data.vat_tax_code || null,
       vat_company_address:         data.vat_company_address || null,
-      warranty_seal_code:          data.warranty_seal_code || null,
-      handover_receiver_name:      data.handover_receiver_name || null,
-      handover_datetime:           data.handover_datetime || null,
-      after_repair_advice:         data.after_repair_advice || null,
+      warranty_seal_code:          isCustomerCaller ? null : (data.warranty_seal_code || null),
+      handover_receiver_name:      isCustomerCaller ? null : (data.handover_receiver_name || null),
+      handover_datetime:           isCustomerCaller ? null : (data.handover_datetime || null),
+      after_repair_advice:         isCustomerCaller ? null : (data.after_repair_advice || null),
     }, { transaction });
 
     // Ghi lịch sử trạng thái ban đầu
@@ -397,10 +492,10 @@ const createOrder = async (customerId, data) => {
       if (autoAssignResult?.bestCandidate) {
         orderJson.assigned_technician = autoAssignResult.bestCandidate;
       }
-      return orderJson;
+      return isCustomerCaller ? sanitizeCustomerOrder(orderJson) : orderJson;
     }
 
-    return createdOrder;
+    return isCustomerCaller ? sanitizeCustomerOrder(createdOrder) : createdOrder;
   } catch (err) {
     await transaction.rollback();
     throw err;
@@ -454,7 +549,7 @@ const getOrders = async (query, currentUser) => {
   });
 
   return {
-    orders:     rows,
+    orders:     roleName === 'Customer' ? rows.map(sanitizeCustomerOrder) : rows,
     pagination: buildPaginationMeta(count, page, limit),
   };
 };
@@ -477,11 +572,14 @@ const getOrderById = async (id, currentUser = null) => {
   }
 
   if (currentUser) {
-    const roleName = currentUser.role ? currentUser.role.role_name : null;
-    if (roleName === 'Customer' && order.customer_id !== currentUser.id) {
-      const err = new Error('Bạn không có quyền xem đơn hàng này');
-      err.statusCode = 403;
-      throw err;
+    const roleName = getRoleName(currentUser);
+    if (roleName === 'Customer') {
+      if (Number(order.customer_id) !== Number(currentUser.id)) {
+        const err = new Error('Bạn không có quyền xem đơn hàng này');
+        err.statusCode = 403;
+        throw err;
+      }
+      return sanitizeCustomerOrder(order);
     }
   }
 
@@ -496,19 +594,100 @@ const getOrderByCode = async (orderCode) => {
 };
 
 // ======================================================
-// CẬP NHẬT TRẠNG THÁI
+// HELPERS: TÍNH TIỀN (GIỮ GIẢM GIÁ + VAT), BẢO HÀNH & STATE MACHINE TRẠNG THÁI
+// ======================================================
+const calculateOrderTotal = (laborCost = 0, partsCost = 0, discountAmount = 0, vatTaxPercent = 0) => {
+  const labor = Math.max(0, parseFloat(laborCost) || 0);
+  const parts = Math.max(0, parseFloat(partsCost) || 0);
+  const discount = Math.max(0, parseFloat(discountAmount) || 0);
+  const vat = Math.max(0, parseFloat(vatTaxPercent) || 0);
+  const taxable = Math.max(0, labor + parts - discount);
+  return Number((taxable * (1 + vat / 100)).toFixed(2));
+};
+
+const computeWarrantyExpiryDate = (baseDate = new Date(), months = 6) => {
+  const m = parseInt(months, 10);
+  if (!Number.isFinite(m) || m <= 0) return null;
+  const d = new Date(baseDate);
+  if (Number.isNaN(d.getTime())) return null;
+  const origDay = d.getDate();
+  d.setMonth(d.getMonth() + m);
+  // Xử lý tràn ngày cuối tháng (VD: 31/01 + 1 tháng -> 28/02)
+  if (d.getDate() < origDay) {
+    d.setDate(0);
+  }
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+// TC-10: Bảng chuyển trạng thái hợp lệ (State Machine)
+const ALLOWED_STATUS_TRANSITIONS = {
+  1: [2, 8],          // Chờ xác nhận -> Đã tiếp nhận | Đã hủy
+  2: [3, 4, 5, 6, 8], // Đã tiếp nhận -> Kiểm tra | Chờ LK | Đang sửa | Hoàn thành | Hủy
+  3: [4, 5, 6, 8],    // Đang kiểm tra -> Chờ LK | Đang sửa | Hoàn thành | Hủy
+  4: [3, 5, 8],       // Chờ linh kiện -> Kiểm tra | Đang sửa | Hủy
+  5: [4, 6, 8],       // Đang sửa chữa -> Chờ LK | Hoàn thành | Hủy
+  6: [5, 7],          // Hoàn thành -> Đang sửa lại (KCS) | Đã bàn giao/Thanh toán
+  7: [],              // Đã bàn giao/Thanh toán (Trạng thái cuối)
+  8: [],              // Đã hủy (Trạng thái cuối)
+};
+
+const validateStatusTransition = (currentStatusId, nextStatusId) => {
+  const from = Number(currentStatusId);
+  const to = Number(nextStatusId);
+  if ([7, 8].includes(from)) {
+    const err = new Error(
+      from === 8
+        ? 'Đơn hàng đã hủy không thể chuyển sang trạng thái khác'
+        : 'Đơn hàng đã bàn giao/thanh toán không thể chuyển sang trạng thái khác'
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+  if (from === to) return;
+  const allowed = ALLOWED_STATUS_TRANSITIONS[from] || [];
+  if (!allowed.includes(to)) {
+    const err = new Error(`Không thể chuyển trạng thái đơn hàng từ bước ${from} sang bước ${to} (vi phạm quy trình xử lý)`);
+    err.statusCode = 400;
+    throw err;
+  }
+};
+
+// Hoàn trả toàn bộ linh kiện đã gắn vào đơn về kho (gọi bên trong transaction đã khóa đơn)
+const restoreOrderSparePartsStock = async (orderId, transaction) => {
+  const orderParts = await OrderSparePart.findAll({
+    where: { order_id: orderId },
+    order: [['part_id', 'ASC']],
+    transaction,
+  });
+
+  for (const item of orderParts) {
+    const qty = Number(item.quantity || 0);
+    if (qty <= 0) continue;
+    const part = await SparePart.findByPk(item.part_id, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (part) {
+      await SparePart.increment('stock_quantity', {
+        by: qty,
+        where: { id: item.part_id },
+        transaction,
+      });
+    }
+  }
+};
+
+// ======================================================
+// CẬP NHẬT TRẠNG THÁI (TC-10 State Machine, TC-11 Hoàn kho khi hủy, TC-14 Bảo hành)
 // ======================================================
 const updateOrderStatus = async (orderId, data, changedByUserId) => {
   const { status_id, note, technician_id, diagnosis_notes, customerMessage } = data;
+  const targetStatusId = Number(status_id);
 
-  const order = await RepairOrder.findByPk(orderId);
-  if (!order) {
-    const err = new Error('Không tìm thấy đơn sửa chữa');
-    err.statusCode = 404;
-    throw err;
-  }
-
-  const newStatus = await OrderStatus.findByPk(status_id);
+  const newStatus = await OrderStatus.findByPk(targetStatusId);
   if (!newStatus) {
     const err = new Error('Trạng thái không hợp lệ');
     err.statusCode = 400;
@@ -517,14 +696,48 @@ const updateOrderStatus = async (orderId, data, changedByUserId) => {
 
   const transaction = await sequelize.transaction();
   try {
-    const updateData = { status_id };
+    // Khóa bản ghi đơn hàng (FOR UPDATE) chống xung đột đồng thời
+    const order = await RepairOrder.findByPk(orderId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!order) {
+      const err = new Error('Không tìm thấy đơn sửa chữa');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    // TC-10: Kiểm tra luồng chuyển trạng thái hợp lệ
+    validateStatusTransition(order.status_id, targetStatusId);
+
+    const updateData = { status_id: targetStatusId };
     if (technician_id) updateData.technician_id = technician_id;
+
+    // TC-11: Nếu chuyển sang Đã hủy (8) -> tự động hoàn trả linh kiện về kho
+    if (targetStatusId === 8 && Number(order.status_id) !== 8) {
+      await restoreOrderSparePartsStock(orderId, transaction);
+    }
+
+    // TC-14: Tự động tính ngày hết hạn bảo hành khi Hoàn thành (6) hoặc Bàn giao (7)
+    if (targetStatusId === 6 && !order.warranty_expiry_date) {
+      const warrantyMonths = Number(order.warranty_period_months ?? 6);
+      if (warrantyMonths > 0) {
+        updateData.warranty_expiry_date = computeWarrantyExpiryDate(new Date(), warrantyMonths);
+      }
+    } else if (targetStatusId === 7) {
+      const handoverTime = order.handover_datetime || new Date();
+      if (!order.handover_datetime) updateData.handover_datetime = handoverTime;
+      const warrantyMonths = Number(order.warranty_period_months ?? 6);
+      if (warrantyMonths > 0 && !order.warranty_expiry_date) {
+        updateData.warranty_expiry_date = computeWarrantyExpiryDate(handoverTime, warrantyMonths);
+      }
+    }
 
     await order.update(updateData, { transaction });
 
     await OrderStatusHistory.create({
       order_id:   orderId,
-      status_id,
+      status_id:  targetStatusId,
       updated_by: changedByUserId,
       note:       note || `Chuyển sang trạng thái: ${newStatus.status_name}`,
     }, { transaction });
@@ -535,7 +748,7 @@ const updateOrderStatus = async (orderId, data, changedByUserId) => {
     // Gửi thông báo realtime cập nhật trạng thái
     try {
       if (updatedOrder?.customer_id) {
-        const notifTitle = status_id === 7
+        const notifTitle = targetStatusId === 7
           ? `Đã bàn giao thiết bị - Đơn #${updatedOrder.order_code}`
           : `Cập nhật đơn hàng #${updatedOrder.order_code}`;
         await notifService.createNotification({
@@ -572,23 +785,32 @@ const updateOrderStatus = async (orderId, data, changedByUserId) => {
 };
 
 // ======================================================
-// THÊM DỊCH VỤ VÀ LINH KIỆN VÀO ĐƠN
+// THÊM DỊCH VỤ VÀ LINH KIỆN VÀO ĐƠN (TC-06 Giữ Giảm giá/VAT, TC-12 Row Lock chống race condition)
 // ======================================================
 const addOrderItems = async (orderId, data) => {
   const { services = [], spare_parts = [] } = data;
 
-  const order = await RepairOrder.findByPk(orderId);
-  if (!order) {
-    const err = new Error('Không tìm thấy đơn sửa chữa');
-    err.statusCode = 404;
-    throw err;
-  }
-
   const transaction = await sequelize.transaction();
   try {
+    // Khóa đơn hàng để đảm bảo tính toán giá nhất quán
+    const order = await RepairOrder.findByPk(orderId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!order) {
+      const err = new Error('Không tìm thấy đơn sửa chữa');
+      err.statusCode = 404;
+      throw err;
+    }
+    if ([7, 8].includes(Number(order.status_id))) {
+      const err = new Error('Không thể thêm dịch vụ hoặc linh kiện cho đơn đã bàn giao hoặc đã hủy');
+      err.statusCode = 400;
+      throw err;
+    }
+
     // ---- Thêm dịch vụ ----
     for (const item of services) {
-      const service = await Service.findByPk(item.service_id);
+      const service = await Service.findByPk(item.service_id, { transaction });
       if (!service) {
         throw Object.assign(new Error(`Dịch vụ ID ${item.service_id} không tồn tại`), { statusCode: 400 });
       }
@@ -607,16 +829,44 @@ const addOrderItems = async (orderId, data) => {
       }
     }
 
-    // ---- Thêm linh kiện ----
-    for (const item of spare_parts) {
-      const part = await SparePart.findByPk(item.spare_part_id);
+    // ---- Thêm linh kiện (TC-12: Sắp xếp ID để tránh deadlock + SELECT FOR UPDATE + cập nhật nguyên tử) ----
+    const sortedParts = [...spare_parts].sort((a, b) => Number(a.spare_part_id) - Number(b.spare_part_id));
+    for (const item of sortedParts) {
+      const qty = parseInt(item.quantity, 10);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        throw Object.assign(new Error('Số lượng linh kiện phải lớn hơn 0'), { statusCode: 400 });
+      }
+
+      // Khóa dòng kho (SELECT ... FOR UPDATE) để 2 request đồng thời phải xếp hàng tuần tự
+      const part = await SparePart.findByPk(item.spare_part_id, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
       if (!part) {
         throw Object.assign(new Error(`Linh kiện ID ${item.spare_part_id} không tồn tại`), { statusCode: 400 });
       }
 
-      if (part.stock_quantity < item.quantity) {
+      if (part.stock_quantity < qty) {
         throw Object.assign(
           new Error(`Linh kiện '${part.part_name}' không đủ tồn kho (còn ${part.stock_quantity})`),
+          { statusCode: 400 }
+        );
+      }
+
+      // Trừ tồn kho nguyên tử có điều kiện WHERE stock_quantity >= qty
+      const [affectedRows] = await SparePart.update(
+        { stock_quantity: literal(`stock_quantity - ${qty}`) },
+        {
+          where: {
+            id: item.spare_part_id,
+            stock_quantity: { [Op.gte]: qty },
+          },
+          transaction,
+        }
+      );
+      if (affectedRows === 0) {
+        throw Object.assign(
+          new Error(`Linh kiện '${part.part_name}' không đủ tồn kho`),
           { statusCode: 400 }
         );
       }
@@ -629,21 +879,15 @@ const addOrderItems = async (orderId, data) => {
         await OrderSparePart.create({
           order_id:      orderId,
           part_id:       item.spare_part_id,
-          quantity:      item.quantity,
+          quantity:      qty,
           price_applied: parseFloat(part.unit_price),
         }, { transaction });
-        await part.update({ stock_quantity: part.stock_quantity - item.quantity }, { transaction });
       } else {
-        const addQty = item.quantity;
-        if (part.stock_quantity < addQty) {
-          throw Object.assign(new Error(`Linh kiện '${part.part_name}' không đủ tồn kho`), { statusCode: 400 });
-        }
-        await existing.update({ quantity: existing.quantity + addQty }, { transaction });
-        await part.update({ stock_quantity: part.stock_quantity - addQty }, { transaction });
+        await existing.update({ quantity: existing.quantity + qty }, { transaction });
       }
     }
 
-    // ---- Tính lại total_cost, labor_cost, parts_cost ----
+    // ---- Tính lại total_cost, labor_cost, parts_cost (TC-06: Bảo toàn discount_amount và vat_tax_percent) ----
     const [serviceTotals] = await sequelize.query(
       'SELECT COALESCE(SUM(price_applied), 0) AS total FROM order_services WHERE order_id = ?',
       { replacements: [orderId], transaction }
@@ -655,7 +899,7 @@ const addOrderItems = async (orderId, data) => {
 
     const servicesCost = parseFloat(serviceTotals[0].total);
     const partsCost = parseFloat(partTotals[0].total);
-    const totalCost = servicesCost + partsCost;
+    const totalCost = calculateOrderTotal(servicesCost, partsCost, order.discount_amount, order.vat_tax_percent);
 
     await order.update({
       labor_cost: servicesCost,
@@ -672,18 +916,26 @@ const addOrderItems = async (orderId, data) => {
 };
 
 /**
- * Xóa dịch vụ khỏi đơn hàng & tính lại chi phí
+ * Xóa dịch vụ khỏi đơn hàng & tính lại chi phí (TC-06: giữ giảm giá & VAT)
  */
 const removeOrderService = async (orderId, serviceId) => {
-  const order = await RepairOrder.findByPk(orderId);
-  if (!order) {
-    const err = new Error('Không tìm thấy đơn sửa chữa');
-    err.statusCode = 404;
-    throw err;
-  }
-
   const transaction = await sequelize.transaction();
   try {
+    const order = await RepairOrder.findByPk(orderId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!order) {
+      const err = new Error('Không tìm thấy đơn sửa chữa');
+      err.statusCode = 404;
+      throw err;
+    }
+    if ([7, 8].includes(Number(order.status_id))) {
+      const err = new Error('Không thể chỉnh sửa đơn đã bàn giao hoặc đã hủy');
+      err.statusCode = 400;
+      throw err;
+    }
+
     const existing = await OrderService.findOne({
       where: { order_id: orderId, service_id: serviceId },
       transaction,
@@ -694,7 +946,7 @@ const removeOrderService = async (orderId, serviceId) => {
 
     await existing.destroy({ transaction });
 
-    // Tính lại chi phí
+    // Tính lại chi phí (bảo toàn giảm giá & VAT)
     const [serviceTotals] = await sequelize.query(
       'SELECT COALESCE(SUM(price_applied), 0) AS total FROM order_services WHERE order_id = ?',
       { replacements: [orderId], transaction }
@@ -706,7 +958,7 @@ const removeOrderService = async (orderId, serviceId) => {
 
     const servicesCost = parseFloat(serviceTotals[0].total);
     const partsCost = parseFloat(partTotals[0].total);
-    const totalCost = servicesCost + partsCost;
+    const totalCost = calculateOrderTotal(servicesCost, partsCost, order.discount_amount, order.vat_tax_percent);
 
     await order.update({
       labor_cost: servicesCost,
@@ -723,18 +975,26 @@ const removeOrderService = async (orderId, serviceId) => {
 };
 
 /**
- * Xóa linh kiện khỏi đơn hàng, hoàn trả tồn kho & tính lại chi phí
+ * Xóa linh kiện khỏi đơn hàng, hoàn trả tồn kho (có row lock) & tính lại chi phí (TC-06: giữ giảm giá & VAT)
  */
 const removeOrderSparePart = async (orderId, partId) => {
-  const order = await RepairOrder.findByPk(orderId);
-  if (!order) {
-    const err = new Error('Không tìm thấy đơn sửa chữa');
-    err.statusCode = 404;
-    throw err;
-  }
-
   const transaction = await sequelize.transaction();
   try {
+    const order = await RepairOrder.findByPk(orderId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!order) {
+      const err = new Error('Không tìm thấy đơn sửa chữa');
+      err.statusCode = 404;
+      throw err;
+    }
+    if ([7, 8].includes(Number(order.status_id))) {
+      const err = new Error('Không thể chỉnh sửa đơn đã bàn giao hoặc đã hủy');
+      err.statusCode = 400;
+      throw err;
+    }
+
     const existing = await OrderSparePart.findOne({
       where: { order_id: orderId, part_id: partId },
       transaction,
@@ -743,17 +1003,24 @@ const removeOrderSparePart = async (orderId, partId) => {
       throw Object.assign(new Error('Linh kiện không tồn tại trong đơn hàng'), { statusCode: 404 });
     }
 
-    const returnQty = existing.quantity;
+    const returnQty = Number(existing.quantity || 0);
 
-    // Hoàn trả tồn kho cho linh kiện
-    const part = await SparePart.findByPk(partId, { transaction });
-    if (part) {
-      await part.update({ stock_quantity: part.stock_quantity + returnQty }, { transaction });
+    // Hoàn trả tồn kho nguyên tử cho linh kiện (có row lock)
+    const part = await SparePart.findByPk(partId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (part && returnQty > 0) {
+      await SparePart.increment('stock_quantity', {
+        by: returnQty,
+        where: { id: partId },
+        transaction,
+      });
     }
 
     await existing.destroy({ transaction });
 
-    // Tính lại chi phí
+    // Tính lại chi phí (bảo toàn giảm giá & VAT)
     const [serviceTotals] = await sequelize.query(
       'SELECT COALESCE(SUM(price_applied), 0) AS total FROM order_services WHERE order_id = ?',
       { replacements: [orderId], transaction }
@@ -765,7 +1032,7 @@ const removeOrderSparePart = async (orderId, partId) => {
 
     const servicesCost = parseFloat(serviceTotals[0].total);
     const partsCost = parseFloat(partTotals[0].total);
-    const totalCost = servicesCost + partsCost;
+    const totalCost = calculateOrderTotal(servicesCost, partsCost, order.discount_amount, order.vat_tax_percent);
 
     await order.update({
       labor_cost: servicesCost,
@@ -782,9 +1049,13 @@ const removeOrderSparePart = async (orderId, partId) => {
 };
 
 /**
- * Hủy đơn hàng
+ * Hủy đơn hàng (TC-28: kiểm tra quyền sở hữu cho Customer; TC-11: tự hoàn kho linh kiện qua updateOrderStatus)
  */
-const cancelOrder = async (orderId, userId, reason) => {
+const cancelOrder = async (orderId, currentUserOrId, reason) => {
+  const currentUser = (currentUserOrId && typeof currentUserOrId === 'object') ? currentUserOrId : null;
+  const userId = currentUser ? currentUser.id : currentUserOrId;
+  const callerRole = getRoleName(currentUser);
+
   const order = await RepairOrder.findByPk(orderId, {
     include: [{ model: OrderStatus, as: 'status' }],
   });
@@ -795,8 +1066,16 @@ const cancelOrder = async (orderId, userId, reason) => {
     throw err;
   }
 
-  // Chỉ hủy khi status_id là 1 hoặc 2 (chờ xác nhận / đã tiếp nhận)
-  if (![1, 2].includes(order.status_id)) {
+  // TC-28: Chặn IDOR — Khách hàng chỉ được hủy đơn hàng của chính mình
+  if (callerRole === 'Customer' && Number(order.customer_id) !== Number(userId)) {
+    const err = new Error('Bạn không có quyền hủy đơn hàng của khách hàng khác');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  // Khách hàng chỉ hủy ở trạng thái 1 hoặc 2; Admin có thể hủy khi chưa hoàn thành/bàn giao/hủy (1..5)
+  const cancellableStatuses = callerRole === 'Admin' ? [1, 2, 3, 4, 5] : [1, 2];
+  if (!cancellableStatuses.includes(Number(order.status_id))) {
     const err = new Error('Không thể hủy đơn hàng ở trạng thái này');
     err.statusCode = 400;
     throw err;
@@ -831,9 +1110,9 @@ const assignTechnician = async (orderId, technicianId, adminId) => {
     err.statusCode = 400;
     throw err;
   }
-  const technician = await User.findOne({ where: { id: technicianId, role_id: 2 } });
+  const technician = await User.findOne({ where: { id: technicianId, role_id: 2, is_active: true } });
   if (!technician) {
-    const err = new Error('Kỹ thuật viên không tồn tại hoặc không hợp lệ');
+    const err = new Error('Kỹ thuật viên không tồn tại hoặc đang bị vô hiệu hóa');
     err.statusCode = 400;
     throw err;
   }
@@ -911,8 +1190,18 @@ const receiveDevice = async (orderId, technicianId, note) => {
 };
 
 // ======================================================
-// KY THUAT VIEN: CAP NHAT CHI PHI & THOI GIAN
+// KY THUAT VIEN: CAP NHAT CHI PHI & THOI GIAN (TC-07 Chặn số âm, TC-06 Tự tính tổng giữ VAT/Giảm giá)
 // ======================================================
+const assertNonNegativeNumber = (value, label) => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    const err = new Error(`${label} không hợp lệ (không được là số âm)`);
+    err.statusCode = 400;
+    throw err;
+  }
+  return parsed;
+};
+
 const updateCostAndTime = async (orderId, data, updaterId) => {
   const { total_cost, expected_completion, note } = data;
   const order = await RepairOrder.findByPk(orderId);
@@ -921,21 +1210,30 @@ const updateCostAndTime = async (orderId, data, updaterId) => {
     err.statusCode = 404;
     throw err;
   }
-  if ([7, 8].includes(order.status_id)) {
+  if ([7, 8].includes(Number(order.status_id))) {
     const err = new Error('Không thể cập nhật đơn đã bàn giao hoặc đã hủy');
     err.statusCode = 400;
     throw err;
   }
+
   const updateData = {};
-  if (total_cost !== undefined)          updateData.total_cost          = parseFloat(total_cost);
+  if (total_cost !== undefined)          updateData.total_cost          = assertNonNegativeNumber(total_cost, 'Tổng chi phí');
   if (expected_completion !== undefined) updateData.expected_completion = expected_completion;
   if (data.passcode !== undefined)       updateData.passcode            = data.passcode;
   if (data.internal_tech_notes !== undefined) updateData.internal_tech_notes = data.internal_tech_notes;
   if (data.handover_notes !== undefined)      updateData.handover_notes      = data.handover_notes;
   if (data.payment_status !== undefined)      updateData.payment_status      = data.payment_status;
   if (data.payment_method !== undefined)      updateData.payment_method      = data.payment_method;
-  if (data.deposit_amount !== undefined)      updateData.deposit_amount      = parseFloat(data.deposit_amount);
-  if (data.warranty_period_months !== undefined) updateData.warranty_period_months = parseInt(data.warranty_period_months);
+  if (data.deposit_amount !== undefined)      updateData.deposit_amount      = assertNonNegativeNumber(data.deposit_amount, 'Tiền đặt cọc');
+  if (data.warranty_period_months !== undefined) {
+    const wm = assertNonNegativeNumber(data.warranty_period_months, 'Thời hạn bảo hành');
+    if (wm > 120) {
+      const err = new Error('Thời hạn bảo hành không vượt quá 120 tháng');
+      err.statusCode = 400;
+      throw err;
+    }
+    updateData.warranty_period_months = Math.trunc(wm);
+  }
   if (data.warranty_expiry_date !== undefined)   updateData.warranty_expiry_date   = data.warranty_expiry_date;
   if (data.customer_sim_card !== undefined)      updateData.customer_sim_card      = Boolean(data.customer_sim_card);
   if (data.customer_memory_card !== undefined)   updateData.customer_memory_card   = Boolean(data.customer_memory_card);
@@ -949,11 +1247,21 @@ const updateCostAndTime = async (orderId, data, updaterId) => {
   if (data.is_urgent !== undefined)              updateData.is_urgent              = Boolean(data.is_urgent);
   if (data.technician_diagnosis !== undefined)   updateData.technician_diagnosis   = data.technician_diagnosis;
   if (data.repair_method !== undefined)          updateData.repair_method          = data.repair_method;
-  if (data.estimated_duration_minutes !== undefined) updateData.estimated_duration_minutes = parseInt(data.estimated_duration_minutes);
-  if (data.labor_cost !== undefined)             updateData.labor_cost             = parseFloat(data.labor_cost);
-  if (data.parts_cost !== undefined)             updateData.parts_cost             = parseFloat(data.parts_cost);
-  if (data.discount_amount !== undefined)        updateData.discount_amount        = parseFloat(data.discount_amount);
-  if (data.vat_tax_percent !== undefined)        updateData.vat_tax_percent        = parseInt(data.vat_tax_percent);
+  if (data.estimated_duration_minutes !== undefined) {
+    updateData.estimated_duration_minutes = Math.trunc(assertNonNegativeNumber(data.estimated_duration_minutes, 'Thời gian dự kiến'));
+  }
+  if (data.labor_cost !== undefined)             updateData.labor_cost             = assertNonNegativeNumber(data.labor_cost, 'Tiền công kỹ thuật');
+  if (data.parts_cost !== undefined)             updateData.parts_cost             = assertNonNegativeNumber(data.parts_cost, 'Tiền linh kiện');
+  if (data.discount_amount !== undefined)        updateData.discount_amount        = assertNonNegativeNumber(data.discount_amount, 'Số tiền giảm giá');
+  if (data.vat_tax_percent !== undefined) {
+    const vat = assertNonNegativeNumber(data.vat_tax_percent, 'Thuế VAT');
+    if (vat > 100) {
+      const err = new Error('Thuế VAT phải nằm trong khoảng 0% đến 100%');
+      err.statusCode = 400;
+      throw err;
+    }
+    updateData.vat_tax_percent = Math.trunc(vat);
+  }
   if (data.vat_company_name !== undefined)       updateData.vat_company_name       = data.vat_company_name;
   if (data.vat_tax_code !== undefined)           updateData.vat_tax_code           = data.vat_tax_code;
   if (data.vat_company_address !== undefined)    updateData.vat_company_address    = data.vat_company_address;
@@ -961,6 +1269,20 @@ const updateCostAndTime = async (orderId, data, updaterId) => {
   if (data.handover_receiver_name !== undefined) updateData.handover_receiver_name = data.handover_receiver_name;
   if (data.handover_datetime !== undefined)      updateData.handover_datetime      = data.handover_datetime;
   if (data.after_repair_advice !== undefined)    updateData.after_repair_advice    = data.after_repair_advice;
+
+  // Nếu có thay đổi thành phần giá (labor/parts/discount/vat) mà không truyền thẳng total_cost -> tự tính lại chuẩn xác
+  const hasCostComponentChange =
+    data.labor_cost !== undefined ||
+    data.parts_cost !== undefined ||
+    data.discount_amount !== undefined ||
+    data.vat_tax_percent !== undefined;
+  if (hasCostComponentChange && total_cost === undefined) {
+    const nextLabor = updateData.labor_cost !== undefined ? updateData.labor_cost : order.labor_cost;
+    const nextParts = updateData.parts_cost !== undefined ? updateData.parts_cost : order.parts_cost;
+    const nextDiscount = updateData.discount_amount !== undefined ? updateData.discount_amount : order.discount_amount;
+    const nextVat = updateData.vat_tax_percent !== undefined ? updateData.vat_tax_percent : order.vat_tax_percent;
+    updateData.total_cost = calculateOrderTotal(nextLabor, nextParts, nextDiscount, nextVat);
+  }
 
   if (data.initial_condition_checklist !== undefined) {
     updateData.initial_condition_checklist = typeof data.initial_condition_checklist === 'object'
@@ -975,17 +1297,373 @@ const updateCostAndTime = async (orderId, data, updaterId) => {
   const transaction = await sequelize.transaction();
   try {
     await order.update(updateData, { transaction });
-    if (note || total_cost !== undefined) {
+    if (note || updateData.total_cost !== undefined) {
       await OrderStatusHistory.create({
         order_id:   orderId,
         status_id:  order.status_id,
         updated_by: updaterId,
-        note:       note || `Cập nhật chi phí: ${Number(total_cost).toLocaleString('vi-VN')} VNĐ`,
+        note:       note || `Cập nhật chi phí: ${Number(updateData.total_cost).toLocaleString('vi-VN')} VNĐ`,
       }, { transaction });
     }
     await transaction.commit();
     return getOrderById(orderId);
   } catch (e) { await transaction.rollback(); throw e; }
+};
+
+// ======================================================
+// ADMIN + TECHNICIAN: HOÀN THÀNH SỬA CHỮA NGUYÊN TỬ (TC-10, TC-14)
+// ======================================================
+const completeOrder = async (orderId, body, currentUser) => {
+  const {
+    note,
+    total_cost,
+    qc_checklist,
+    warranty_period_months,
+    internal_tech_notes,
+    handover_notes,
+    technician_diagnosis,
+    repair_method,
+    warranty_seal_code,
+    after_repair_advice,
+    labor_cost,
+    parts_cost,
+    discount_amount,
+    vat_tax_percent,
+  } = body || {};
+
+  const transaction = await sequelize.transaction();
+  try {
+    const order = await RepairOrder.findByPk(orderId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!order) {
+      const err = new Error('Không tìm thấy đơn sửa chữa');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    // Kiểm tra trạng thái hợp lệ TRƯỚC khi thay đổi bất kỳ dữ liệu nào
+    validateStatusTransition(order.status_id, 6);
+
+    const updateData = { status_id: 6 };
+    if (total_cost !== undefined) updateData.total_cost = assertNonNegativeNumber(total_cost, 'Tổng chi phí');
+    if (labor_cost !== undefined) updateData.labor_cost = assertNonNegativeNumber(labor_cost, 'Tiền công kỹ thuật');
+    if (parts_cost !== undefined) updateData.parts_cost = assertNonNegativeNumber(parts_cost, 'Tiền linh kiện');
+    if (discount_amount !== undefined) updateData.discount_amount = assertNonNegativeNumber(discount_amount, 'Số tiền giảm giá');
+    if (vat_tax_percent !== undefined) {
+      const vat = assertNonNegativeNumber(vat_tax_percent, 'Thuế VAT');
+      if (vat > 100) {
+        throw Object.assign(new Error('Thuế VAT phải nằm trong khoảng 0% đến 100%'), { statusCode: 400 });
+      }
+      updateData.vat_tax_percent = Math.trunc(vat);
+    }
+    if (warranty_period_months !== undefined) {
+      const wm = assertNonNegativeNumber(warranty_period_months, 'Thời hạn bảo hành');
+      if (wm > 120) {
+        throw Object.assign(new Error('Thời hạn bảo hành không vượt quá 120 tháng'), { statusCode: 400 });
+      }
+      updateData.warranty_period_months = Math.trunc(wm);
+    }
+
+    // Nếu thay đổi thành phần giá mà không truyền thẳng total_cost -> tự tính lại chuẩn xác (giữ giảm giá & VAT)
+    const hasCostChange =
+      labor_cost !== undefined ||
+      parts_cost !== undefined ||
+      discount_amount !== undefined ||
+      vat_tax_percent !== undefined;
+    if (hasCostChange && total_cost === undefined) {
+      const nextLabor = updateData.labor_cost !== undefined ? updateData.labor_cost : order.labor_cost;
+      const nextParts = updateData.parts_cost !== undefined ? updateData.parts_cost : order.parts_cost;
+      const nextDiscount = updateData.discount_amount !== undefined ? updateData.discount_amount : order.discount_amount;
+      const nextVat = updateData.vat_tax_percent !== undefined ? updateData.vat_tax_percent : order.vat_tax_percent;
+      updateData.total_cost = calculateOrderTotal(nextLabor, nextParts, nextDiscount, nextVat);
+    }
+    if (qc_checklist !== undefined) {
+      updateData.qc_checklist = typeof qc_checklist === 'object' ? JSON.stringify(qc_checklist) : qc_checklist;
+    }
+    if (internal_tech_notes !== undefined) updateData.internal_tech_notes = internal_tech_notes;
+    if (handover_notes !== undefined) updateData.handover_notes = handover_notes;
+    if (technician_diagnosis !== undefined) updateData.technician_diagnosis = technician_diagnosis;
+    if (repair_method !== undefined) updateData.repair_method = repair_method;
+    if (warranty_seal_code !== undefined) updateData.warranty_seal_code = warranty_seal_code;
+    if (after_repair_advice !== undefined) updateData.after_repair_advice = after_repair_advice;
+
+    // TC-14: Tự động tính ngày hết hạn bảo hành khi hoàn thành nếu chưa có
+    const effectiveWarrantyMonths = updateData.warranty_period_months !== undefined
+      ? updateData.warranty_period_months
+      : Number(order.warranty_period_months ?? 6);
+    if (effectiveWarrantyMonths > 0 && !order.warranty_expiry_date) {
+      updateData.warranty_expiry_date = computeWarrantyExpiryDate(new Date(), effectiveWarrantyMonths);
+    }
+
+    await order.update(updateData, { transaction });
+
+    await OrderStatusHistory.create({
+      order_id:   orderId,
+      status_id:  6,
+      updated_by: currentUser.id,
+      note:       note || 'Đã hoàn thành sửa chữa, sẵn sàng bàn giao',
+    }, { transaction });
+
+    await transaction.commit();
+    const updatedOrder = await getOrderById(orderId);
+
+    try {
+      if (updatedOrder?.customer_id) {
+        await notifService.createNotification({
+          userId: updatedOrder.customer_id,
+          role: 'customer',
+          title: `Cập nhật đơn hàng #${updatedOrder.order_code}`,
+          message: 'Đơn hàng của bạn đã chuyển sang trạng thái: "Hoàn thành".',
+          type: 'status_changed',
+          orderId: orderId,
+          link: '/customer/orders',
+        });
+      }
+    } catch (notifErr) {
+      console.warn('⚠️ Lỗi phát thông báo hoàn thành đơn:', notifErr.message);
+    }
+
+    return updatedOrder;
+  } catch (err) {
+    await transaction.rollback();
+    throw err;
+  }
+};
+
+// ======================================================
+// ADMIN + TECHNICIAN: BÀN GIAO THIẾT BỊ NGUYÊN TỬ
+// - TC-09: Không tự ghi 'paid' nếu còn thiếu tiền và bỏ trống payment_status
+// - TC-13: Khóa dòng FOR UPDATE trong 1 transaction duy nhất chống bấm đúp
+// - TC-14: Tự động tính ngày hết hạn bảo hành (warranty_expiry_date)
+// ======================================================
+const deliverOrder = async (orderId, rawBody, currentUser) => {
+  const {
+    note,
+    handover_staff_name,
+    handover_receiver_name,
+    handover_receiver_phone,
+    is_proxy_receiver,
+    receiver_relationship,
+    handover_checklist,
+    handover_notes,
+    after_repair_advice,
+    payment_status,
+    payment_method,
+  } = rawBody || {};
+
+  const transaction = await sequelize.transaction();
+  let customerMessage = '';
+  let orderCode = '';
+  let customerId = null;
+  let technicianId = null;
+  let historyNote = '';
+
+  try {
+    // TC-13: Khóa bản ghi đơn hàng (SELECT ... FOR UPDATE) trước khi kiểm tra status_id
+    const lockedOrder = await RepairOrder.findByPk(orderId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!lockedOrder) {
+      const err = new Error('Không tìm thấy đơn sửa chữa');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    if ([7, 8].includes(Number(lockedOrder.status_id))) {
+      const err = new Error('Đơn hàng đã được bàn giao hoặc đã hủy trước đó');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (Number(lockedOrder.status_id) !== 6) {
+      const err = new Error('Chỉ có thể bàn giao khi đơn hàng đã ở trạng thái Hoàn thành sửa chữa');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    // Nạp thêm thông tin liên quan trong cùng transaction
+    const [customer, technician, device] = await Promise.all([
+      User.findByPk(lockedOrder.customer_id, { attributes: ['id', 'full_name', 'phone'], transaction }),
+      lockedOrder.technician_id
+        ? User.findByPk(lockedOrder.technician_id, { attributes: ['id', 'full_name', 'phone'], transaction })
+        : null,
+      CustomerDevice.findByPk(lockedOrder.device_id, {
+        include: [{ model: DeviceBrand, as: 'brand', attributes: ['id', 'brand_name'] }],
+        transaction,
+      }),
+    ]);
+
+    const safeNote = typeof note === 'string'
+      ? note.trim()
+      : (note && typeof note === 'object' && typeof note.note === 'string' ? note.note.trim() : '');
+
+    const cleanReceiver = typeof handover_receiver_name === 'string' ? handover_receiver_name.trim() : '';
+    const cleanReceiverPhone = typeof handover_receiver_phone === 'string' ? handover_receiver_phone.trim() : '';
+    const cleanRelation = typeof receiver_relationship === 'string' ? receiver_relationship.trim() : '';
+    const cleanHandoverNotes = typeof handover_notes === 'string' ? handover_notes.trim() : '';
+    const cleanAdvice = typeof after_repair_advice === 'string' ? after_repair_advice.trim() : '';
+
+    const staffName = (currentUser?.full_name || handover_staff_name || 'Nhân viên trung tâm').trim();
+    const roleName = getRoleName(currentUser) || '';
+    const staffRoleLabel = roleName === 'Admin'
+      ? 'Quản trị / Tiếp nhận'
+      : (roleName === 'Technician' ? 'Kỹ thuật viên' : 'Nhân viên');
+    const staffPhone = currentUser?.phone || '';
+    const techName = technician?.full_name || '';
+
+    const ownerName = customer?.full_name || 'Khách hàng';
+    const ownerPhone = customer?.phone || '';
+    const effectiveReceiverName = cleanReceiver || ownerName;
+    const effectiveReceiverPhone = cleanReceiverPhone || ownerPhone;
+    const receiverModeLabel = is_proxy_receiver
+      ? `Nhận hộ${cleanRelation ? ` (${cleanRelation})` : ''}`
+      : 'Chính chủ nhận máy';
+
+    const deviceTitle = [device?.brand?.brand_name, device?.model_name]
+      .filter(Boolean)
+      .join(' ') || 'Thiết bị sửa chữa';
+
+    const paymentStatusMap = {
+      paid: 'Đã thanh toán đủ',
+      partially_paid: 'Đã cọc một phần',
+      unpaid: 'Chưa thanh toán (công nợ)',
+    };
+    const paymentMethodMap = {
+      cash: 'Tiền mặt',
+      transfer: 'Chuyển khoản / VietQR',
+      card: 'Quẹt thẻ ATM / Visa',
+    };
+
+    const totalCost = Number(lockedOrder.total_cost || 0);
+    const depositAmount = Number(lockedOrder.deposit_amount || 0);
+    const remainingCost = Math.max(0, totalCost - depositAmount);
+
+    // TC-09: Nếu bỏ trống payment_status khi còn thiếu tiền -> KHÔNG tự ép thành 'paid'
+    const explicitPayStatus = typeof payment_status === 'string' && payment_status.trim()
+      ? payment_status.trim()
+      : null;
+
+    let finalPaymentStatus;
+    if (explicitPayStatus) {
+      finalPaymentStatus = explicitPayStatus;
+    } else if (lockedOrder.payment_status === 'paid') {
+      finalPaymentStatus = 'paid';
+    } else if (totalCost > 0 && remainingCost > 0) {
+      finalPaymentStatus = depositAmount > 0 ? 'partially_paid' : 'unpaid';
+    } else {
+      finalPaymentStatus = lockedOrder.payment_status || 'paid';
+    }
+
+    const explicitPayMethod = typeof payment_method === 'string' && payment_method.trim()
+      ? payment_method.trim()
+      : null;
+    const finalPaymentMethod = explicitPayMethod || lockedOrder.payment_method || 'cash';
+    const payStatusLabel = paymentStatusMap[finalPaymentStatus] || finalPaymentStatus;
+    const payMethodLabel = paymentMethodMap[finalPaymentMethod] || finalPaymentMethod;
+
+    const checklistLabels = [];
+    if (handover_checklist?.function_checked) checklistLabels.push('[✓] Đã test chức năng');
+    if (handover_checklist?.accessories_returned) checklistLabels.push('[✓] Đủ máy & phụ kiện');
+    if (handover_checklist?.warranty_explained) checklistLabels.push('[✓] Đã dán tem & hướng dẫn BH');
+
+    let formattedHandoverNotes = cleanHandoverNotes;
+    if (!cleanHandoverNotes.startsWith('[Biên bản bàn giao]')) {
+      const noteLines = [
+        '[Biên bản bàn giao]',
+        `• Bên giao: ${staffName} (${staffRoleLabel})${staffPhone ? ` - SĐT: ${staffPhone}` : ''}${techName && techName !== staffName ? ` | KTV sửa chữa: ${techName}` : ''}`,
+        `• Bên nhận: ${effectiveReceiverName} — ${receiverModeLabel}${effectiveReceiverPhone ? ` - SĐT: ${effectiveReceiverPhone}` : ''}`,
+        `• Thiết bị: ${deviceTitle}${lockedOrder.imei ? ` | IMEI: ${lockedOrder.imei}` : ''}${lockedOrder.included_accessories ? ` | Phụ kiện: ${lockedOrder.included_accessories}` : ''}`,
+        `• Thanh toán: ${payStatusLabel} (${payMethodLabel}) | Tổng: ${totalCost.toLocaleString('vi-VN')} đ${remainingCost > 0 ? ` | Còn thu khi giao: ${remainingCost.toLocaleString('vi-VN')} đ` : ''}`,
+      ];
+      if (checklistLabels.length > 0) {
+        noteLines.push(`• Xác nhận: ${checklistLabels.join(' | ')}`);
+      }
+      if (cleanHandoverNotes) {
+        noteLines.push(`• Ghi chú nghiệm thu: ${cleanHandoverNotes}`);
+      }
+      formattedHandoverNotes = noteLines.join('\n');
+    }
+
+    const persistedReceiverName = (
+      is_proxy_receiver && cleanRelation && `${effectiveReceiverName} (${cleanRelation})`.length <= 100
+        ? `${effectiveReceiverName} (${cleanRelation})`
+        : effectiveReceiverName
+    ).slice(0, 100);
+
+    const handoverNow = new Date();
+    // TC-14: Tự động tính ngày hết hạn bảo hành tính từ ngày bàn giao thực tế
+    const warrantyMonths = Number(lockedOrder.warranty_period_months ?? 6);
+    const computedWarrantyExpiry = warrantyMonths > 0
+      ? computeWarrantyExpiryDate(handoverNow, warrantyMonths)
+      : lockedOrder.warranty_expiry_date;
+
+    const updatePayload = {
+      status_id:              7, // 7: Đã bàn giao/Thanh toán
+      handover_datetime:      handoverNow,
+      handover_receiver_name: persistedReceiverName,
+      handover_notes:         formattedHandoverNotes,
+      payment_status:         finalPaymentStatus,
+      payment_method:         finalPaymentMethod,
+      warranty_expiry_date:   computedWarrantyExpiry,
+    };
+    if (cleanAdvice) updatePayload.after_repair_advice = cleanAdvice;
+
+    await lockedOrder.update(updatePayload, { transaction });
+
+    historyNote = safeNote ||
+      `${staffName} (${staffRoleLabel}) đã bàn giao ${deviceTitle} cho ${effectiveReceiverName} (${receiverModeLabel}${effectiveReceiverPhone ? ` - SĐT: ${effectiveReceiverPhone}` : ''}). ${payStatusLabel} qua ${payMethodLabel}.`;
+
+    await OrderStatusHistory.create({
+      order_id:   orderId,
+      status_id:  7,
+      updated_by: currentUser.id,
+      note:       historyNote,
+    }, { transaction });
+
+    orderCode = lockedOrder.order_code;
+    customerId = lockedOrder.customer_id;
+    technicianId = lockedOrder.technician_id;
+    customerMessage =
+      `Đơn #${orderCode} (${deviceTitle}) đã được ${staffName} (${staffRoleLabel}) bàn giao cho ${effectiveReceiverName}${is_proxy_receiver ? ` (${receiverModeLabel})` : ''}${effectiveReceiverPhone ? ` - SĐT: ${effectiveReceiverPhone}` : ''}. ${payStatusLabel}. Cảm ơn quý khách đã tin tưởng RepairFlow!`;
+
+    await transaction.commit();
+  } catch (err) {
+    await transaction.rollback();
+    throw err;
+  }
+
+  const deliveredOrder = await getOrderById(orderId);
+
+  try {
+    if (customerId) {
+      await notifService.createNotification({
+        userId: customerId,
+        role: 'customer',
+        title: `Đã bàn giao thiết bị - Đơn #${orderCode}`,
+        message: customerMessage,
+        type: 'status_changed',
+        orderId: orderId,
+        link: '/customer/orders',
+      });
+    }
+    if (technicianId && technicianId !== currentUser.id) {
+      await notifService.createNotification({
+        userId: technicianId,
+        role: 'technician',
+        title: `Đơn hàng #${orderCode} đã bàn giao`,
+        message: historyNote,
+        type: 'status_changed',
+        orderId: orderId,
+        link: '/tech/tasks',
+      });
+    }
+  } catch (notifErr) {
+    console.warn('⚠️ Lỗi phát thông báo bàn giao:', notifErr.message);
+  }
+
+  return deliveredOrder;
 };
 
 // ======================================================
@@ -1060,7 +1738,7 @@ const getOrderHistory = async (customerId, query) => {
     raw: true,
   });
   return {
-    orders:     rows,
+    orders:     rows.map(sanitizeCustomerOrder),
     stats: {
       total_orders: count,
       total_spent:  parseFloat(totalSpent?.total || 0),
@@ -1298,11 +1976,15 @@ const publicBooking = async (data) => {
     const emailExists = await User.findOne({ where: { email: generatedEmail } });
     const finalEmail = emailExists ? `khach.${cleanDigits || Date.now()}_${Math.floor(Math.random()*1000)}@repairsystem.vn` : generatedEmail;
 
+    // TC-16: Sinh mật khẩu ngẫu nhiên chuẩn mật mã (192-bit CSPRNG, hook User.beforeCreate sẽ hash bcrypt)
+    // Không bao giờ dùng mật khẩu cứng dễ đoán như 'Khach@123'
+    const randomGuestPassword = crypto.randomBytes(24).toString('base64url');
+
     customer = await User.create({
       full_name: cleanFullName,
       phone: cleanPhone,
       email: finalEmail,
-      password_hash: 'Khach@123',
+      password_hash: randomGuestPassword,
       role_id: 3, // Customer
       address: address ? address.trim() : null,
     });
@@ -1409,7 +2091,9 @@ const publicBooking = async (data) => {
     }
   }
 
-  const receiveMethodText = receive_method === 'home_pickup'
+  // TC-15: Khớp đồng nhất cả 'at_home' (schema chuẩn) và 'home_pickup' (tương thích ngược)
+  const isHomePickup = ['at_home', 'home_pickup'].includes(receive_method);
+  const receiveMethodText = isHomePickup
     ? `[Hình thức: Giao nhận / Sửa tại nhà] Địa chỉ: ${address || 'Theo SĐT'}`
     : '[Hình thức: Khách mang máy đến chi nhánh]';
 
@@ -1513,8 +2197,9 @@ const publicBooking = async (data) => {
 
     const completeOrder = await getOrderById(order.id);
     return {
-      order: completeOrder,
+      order: sanitizeCustomerOrder(completeOrder),
       order_code,
+      receive_method: isHomePickup ? 'at_home' : 'at_store',
       customer: {
         id: customer.id,
         full_name: customer.full_name,
@@ -1544,7 +2229,9 @@ const publicBooking = async (data) => {
 };
 
 // ======================================================
-// PUBLIC ORDER TRACKING (Tra cứu tiến độ đơn công khai)
+// PUBLIC ORDER TRACKING (Tra cứu tiến độ đơn công khai — TC-29)
+// - Khớp chính xác mã đơn (KHÔNG dùng LIKE mờ) hoặc đúng SĐT đầy đủ
+// - Ẩn hoàn toàn passcode, internal_tech_notes, email/địa chỉ khách
 // ======================================================
 const publicTrack = async (query) => {
   const { code, phone } = query;
@@ -1556,38 +2243,41 @@ const publicTrack = async (query) => {
 
   let orders = [];
 
-  if (code && code.trim()) {
-    const cleanCode = code.trim();
-    const order = await RepairOrder.findOne({
-      where: {
-        [Op.or]: [
-          { order_code: cleanCode },
-          { order_code: { [Op.like]: `%${cleanCode}%` } },
-        ],
-      },
-      include: ORDER_DETAIL_INCLUDES,
-      order: [
-        [{ model: OrderStatusHistory, as: 'statusHistory' }, 'created_at', 'ASC'],
-      ],
-    });
-    if (order) orders.push(order);
-  } else if (phone && phone.trim()) {
-    const cleanPhone = phone.trim();
-    const user = await User.findOne({ where: { phone: cleanPhone } });
-    if (user) {
-      orders = await RepairOrder.findAll({
-        where: { customer_id: user.id },
+  if (code && String(code).trim()) {
+    const cleanCode = String(code).trim().toUpperCase().replace(/^#/, '');
+    // Yêu cầu khớp chính xác mã đơn hàng đầy đủ (chặn tra cứu mờ kiểu 'RP-2026')
+    if (cleanCode.length >= 10) {
+      const order = await RepairOrder.findOne({
+        where: { order_code: cleanCode },
         include: ORDER_DETAIL_INCLUDES,
         order: [
-          ['created_at', 'DESC'],
           [{ model: OrderStatusHistory, as: 'statusHistory' }, 'created_at', 'ASC'],
         ],
-        limit: 10,
       });
+      if (order) orders.push(order);
+    }
+  } else if (phone && String(phone).trim()) {
+    let cleanPhone = String(phone).trim().replace(/[^0-9]/g, '');
+    if (cleanPhone.startsWith('84') && cleanPhone.length === 11) {
+      cleanPhone = '0' + cleanPhone.slice(2);
+    }
+    if (/^0\d{9,10}$/.test(cleanPhone)) {
+      const user = await User.findOne({ where: { phone: cleanPhone } });
+      if (user) {
+        orders = await RepairOrder.findAll({
+          where: { customer_id: user.id },
+          include: ORDER_DETAIL_INCLUDES,
+          order: [
+            ['created_at', 'DESC'],
+            [{ model: OrderStatusHistory, as: 'statusHistory' }, 'created_at', 'ASC'],
+          ],
+          limit: 10,
+        });
+      }
     }
   }
 
-  return orders;
+  return orders.map(sanitizePublicOrder);
 };
 
 // ======================================================
@@ -1659,11 +2349,13 @@ module.exports = {
   updateOrderStatus, addOrderItems, cancelOrder,
   removeOrderService, removeOrderSparePart,
   assignTechnician, receiveDevice, updateCostAndTime,
+  completeOrder, deliverOrder,
   getMyTasks, getOrderHistory,
   getDeviceWarrantyHistory, getTechnicianPerformance,
   publicBooking, publicTrack,
   findBestTechnicianCandidate,
   getAiDispatchRecommendation, aiDispatchOrder,
+  calculateOrderTotal, computeWarrantyExpiryDate,
 };
 
 

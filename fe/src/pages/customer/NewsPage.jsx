@@ -124,7 +124,7 @@ export const NewsPage = () => {
                 Tin Tức & Cẩm Nang Kỹ Thuật
               </h1>
               <p className="text-xs sm:text-sm text-slate-200 mt-1.5 max-w-xl leading-relaxed font-normal">
-                Cập nhật ưu đãi mới nhất, hướng dẫn phân biệt linh kiện chính hãng và mẹo xử lý sự cố thiết bị từ chuyên gia kỹ thuật RepairFlow.
+                Cập nhật ưu đãi mới nhất, hướng dẫn phân biệt linh kiện chính hãng và mẹo xử lý sự cố thiết bị từ chuyên gia kỹ thuật FixMate.
               </p>
             </div>
 

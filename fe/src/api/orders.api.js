@@ -9,8 +9,8 @@ export const ordersApi = {
     api.post(`/orders/${id}/assign-technician`, { technician_id: technicianId }),
   updateStatus: (id, statusId, note) =>
     api.put(`/orders/${id}/status`, { status_id: statusId, note }),
-  receiveDevice: (id, note) =>
-    api.post(`/orders/${id}/receive`, { note }),
+  receiveDevice: (id, payload) =>
+    api.post(`/orders/${id}/receive`, typeof payload === 'string' ? { note: payload } : (payload || {})),
   updateCostAndTime: (id, data) =>
     api.patch(`/orders/${id}/cost`, data),
   addItems: (id, data) =>
@@ -21,10 +21,10 @@ export const ordersApi = {
     api.delete(`/orders/${orderId}/spare-parts/${partId}`),
   completeOrder: (id, data) =>
     api.post(`/orders/${id}/complete`, data),
-  deliverOrder: (id, note) =>
-    api.post(`/orders/${id}/deliver`, { note }),
-  cancelOrder: (id, reason) =>
-    api.post(`/orders/${id}/cancel`, { reason }),
+  deliverOrder: (id, payload) =>
+    api.post(`/orders/${id}/deliver`, typeof payload === 'string' ? { note: payload } : (payload || {})),
+  cancelOrder: (id, payload) =>
+    api.post(`/orders/${id}/cancel`, typeof payload === 'string' ? { reason: payload } : (payload || {})),
   getStatuses: () => api.get('/order-statuses'),
   getDeviceWarrantyHistory: (params) =>
     api.get('/orders/device-warranty-history', { params }),

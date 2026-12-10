@@ -2,16 +2,22 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Wrench, Search, RefreshCw, Clock, ShieldCheck, CheckCircle2, ArrowRight,
-  Sparkles, Tag, DollarSign, Layers, ChevronRight, Zap
+  Sparkles, DollarSign, Zap
 } from 'lucide-react';
 import { servicesApi } from '../../api/services.api';
 import { brandsApi } from '../../api/brands.api';
+import {
+  DEVICE_TYPE_LABELS,
+  classifyCatalogItem,
+  normalizeCatalogText,
+} from '../../utils/deviceCatalogFilter';
 
 export const CustomerServicesPage = () => {
   const [services, setServices] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeCategory, setActiveCategory] = useState('all');
+  const [deviceFilter, setDeviceFilter] = useState('all');
   const [search, setSearch] = useState('');
 
   // Load services and categories
@@ -38,21 +44,28 @@ export const CustomerServicesPage = () => {
 
   // Filter services
   const filteredServices = useMemo(() => {
+    const q = normalizeCatalogText(search);
     return services.filter((srv) => {
+      if (/\btest\b/i.test(srv.service_name || '') && !q.includes('test')) {
+        return false;
+      }
+      if (deviceFilter !== 'all') {
+        const cls = classifyCatalogItem(srv);
+        if (!cls.isUniversal && !cls.targetTypes.includes(deviceFilter)) return false;
+      }
       // Category filter
       if (activeCategory !== 'all' && String(srv.category_id) !== String(activeCategory)) {
         return false;
       }
       // Search
-      if (search.trim()) {
-        const q = search.toLowerCase().trim();
-        const nameMatch = srv.service_name?.toLowerCase().includes(q);
-        const descMatch = srv.description?.toLowerCase().includes(q);
+      if (q) {
+        const nameMatch = normalizeCatalogText(srv.service_name || '').includes(q);
+        const descMatch = normalizeCatalogText(srv.description || '').includes(q);
         if (!nameMatch && !descMatch) return false;
       }
       return true;
     });
-  }, [services, activeCategory, search]);
+  }, [services, activeCategory, deviceFilter, search]);
 
   return (
     <div className="space-y-6">
@@ -80,7 +93,32 @@ export const CustomerServicesPage = () => {
       </div>
 
       {/* Category Tabs & Search */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
+      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm space-y-3.5">
+        {/* Device Type Filter Pills */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+          <span className="text-[11px] font-bold text-slate-500 whitespace-nowrap mr-1">Theo thiết bị:</span>
+          {[
+            { id: 'all', label: 'Tất cả thiết bị' },
+            { id: 'phone', label: DEVICE_TYPE_LABELS.phone },
+            { id: 'laptop', label: DEVICE_TYPE_LABELS.laptop },
+            { id: 'pc', label: DEVICE_TYPE_LABELS.pc },
+            { id: 'tablet', label: DEVICE_TYPE_LABELS.tablet },
+          ].map((dt) => (
+            <button
+              key={dt.id}
+              type="button"
+              onClick={() => setDeviceFilter(dt.id)}
+              className={`px-3 py-1.5 text-xs font-bold rounded-xl whitespace-nowrap transition-all ${
+                deviceFilter === dt.id
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+              }`}
+            >
+              {dt.label}
+            </button>
+          ))}
+        </div>
+
         {/* Category Pills */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
           <button

@@ -1,33 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import {
   FilePlus2,
   User,
-  Phone,
   Smartphone,
-  Tag,
   AlertCircle,
   Clock,
   DollarSign,
   CheckCircle2,
   Search,
   KeyRound,
-  Shield,
-  Layers,
   ArrowRight,
   RotateCcw,
   Camera,
   Upload,
   Trash2,
-  Image as ImageIcon,
   Printer,
   BatteryCharging,
   Power,
   PackageCheck,
   Zap,
-  Building,
-  FileSpreadsheet,
-  CheckSquare
+  UserPlus,
 } from 'lucide-react';
 import PrintOrderVoucherModal from '../../components/orders/PrintOrderVoucherModal';
 import Modal from '../../components/common/Modal';
@@ -36,38 +30,36 @@ import { brandsApi } from '../../api/brands.api';
 import { customersApi } from '../../api/customers.api';
 import { usersApi } from '../../api/users.api';
 import { uploadApi } from '../../api/upload.api';
-import { UserPlus } from 'lucide-react';
+import { getApiErrorMessage } from '../../utils/formatters';
+import {
+  resolveDeviceContext,
+  sortBrandsForCategory,
+  getModelSuggestions,
+} from '../../utils/deviceCatalogFilter';
+import { validatePhone } from '../../utils/bookingValidator';
 
 // =========================================================================
 // DANH MỤC GỢI Ý CHỌN NHANH DÀNH CHO TIẾP NHẬN QUẦY (QUICK SELECT PRESETS)
 // =========================================================================
 const COLOR_PRESETS = [
-  'Titan sa mạc',
-  'Titan tự nhiên',
-  'Titan đen',
-  'Titan trắng',
-  'Xám',
-  'Bạc',
-  'Vàng',
-  'Xanh navy',
   'Đen nhám',
+  'Bạc',
+  'Xám / Space Gray',
+  'Titan tự nhiên',
+  'Trắng',
+  'Vàng / Gold',
+  'Xanh navy',
   'Tím',
 ];
 
-const CAPACITY_PRESETS = [
-  '64GB',
-  '128GB',
-  '256GB',
-  '512GB',
-  '1TB',
-  '8G/256G',
-  '16G/512G',
-  '32G/1T',
-];
+const CAPACITY_PRESETS_BY_TYPE = {
+  laptop: ['8GB / 256GB', '8GB / 512GB', '16GB / 512GB', '16GB / 1TB', '32GB / 1TB'],
+  pc: ['16GB / 512GB SSD', '16GB / 1TB NVMe', '32GB / 1TB SSD', '64GB / 2TB'],
+  default: ['64GB', '128GB', '256GB', '512GB', '1TB'],
+};
 
 const BATTERY_PRESETS = [
   '100%',
-  '95%',
   '90%',
   '85%',
   '< 80%',
@@ -81,71 +73,59 @@ const PASSCODE_PRESETS = [
   '123456',
   'Chưa có',
   'Hình vẽ L',
-  'Hình vẽ Z',
 ];
 
-const ACCESSORIES_PRESETS = [
-  'Cáp sạc',
-  'Củ sạc',
-  'Ốp lưng',
-  'Hộp máy',
-  'Khay SIM',
-  'Không phụ kiện',
-];
+const ACCESSORIES_PRESETS_BY_TYPE = {
+  laptop: ['Sạc zin theo máy', 'Túi chống sốc', 'Chuột / USB Receiver', 'Cáp nguồn', 'Không phụ kiện'],
+  pc: ['Dây nguồn PSU', 'Bàn phím / Chuột', 'Cáp HDMI / DP', 'Chỉ nhận Case', 'Không phụ kiện'],
+  watch: ['Dây đeo zin', 'Đế sạc từ tính', 'Không phụ kiện'],
+  audio: ['Hộp sạc', 'Dây sạc Type-C / Lightning', 'Không phụ kiện'],
+  default: ['Cáp sạc', 'Củ sạc', 'Ốp lưng', 'Hộp máy', 'Khay SIM', 'Không phụ kiện'],
+};
 
-const SYMPTOM_PRESETS = [
-  {
-    group: 'Màn hình',
-    items: [
-      'Vỡ kính',
-      'Sọc màn',
-      'Chảy mực',
-      'Liệt cảm ứng',
-      'Mất hiển thị',
-      'Chớp nháy',
-    ],
-  },
-  {
-    group: 'Nguồn & Pin',
-    items: [
-      'Mất nguồn',
-      'Treo logo',
-      'Chai pin',
-      'Sập nguồn',
-      'Không sạc',
-      'Nóng máy',
-    ],
-  },
-  {
-    group: 'Camera & Loa',
-    items: [
-      'Vỡ kính cam',
-      'Rung / Mờ cam',
-      'Loa trong rè/nhỏ',
-      'Loa ngoài rè',
-      'Mất mic',
-      'Mất FaceID/Vân tay',
-    ],
-  },
-  {
-    group: 'Vỏ sườn & Nước',
-    items: [
-      'Vào nước',
-      'Cong sườn / Móp viền',
-      'Vỡ nắp lưng',
-    ],
-  },
-];
+const SYMPTOM_PRESETS_BY_TYPE = {
+  laptop: [
+    {
+      group: 'Tản nhiệt & Hiệu năng',
+      items: ['Máy quá nóng', 'Quạt kêu to', 'Tự sập khi tải nặng', 'Chạy chậm / Đơ lag'],
+    },
+    {
+      group: 'Nguồn, Pin & Sạc',
+      items: ['Pin chai / Rút sạc tắt', 'Không lên nguồn', 'Không nhận sạc', 'Phồng pin'],
+    },
+    {
+      group: 'Màn hình, Phím & Vỏ',
+      items: ['Sọc / Tối màn hình', 'Bàn phím liệt / Kẹt phím', 'Lỗi Trackpad', 'Gãy bản lề vỏ'],
+    },
+    {
+      group: 'Phần mềm & Nước',
+      items: ['Lỗi Windows / macOS', 'Hỏng SSD / Cứu dữ liệu', 'Đổ nước vào máy', 'Mất Wifi / Loa'],
+    },
+  ],
+  default: [
+    {
+      group: 'Màn hình',
+      items: ['Vỡ kính', 'Sọc màn', 'Chảy mực', 'Liệt cảm ứng', 'Mất hiển thị'],
+    },
+    {
+      group: 'Nguồn & Pin',
+      items: ['Mất nguồn', 'Treo logo', 'Chai pin', 'Phồng pin', 'Không sạc', 'Nóng máy'],
+    },
+    {
+      group: 'Camera & Loa',
+      items: ['Vỡ kính cam', 'Rung / Mờ cam', 'Loa trong rè/nhỏ', 'Loa ngoài rè', 'Mất mic', 'Mất FaceID/Vân tay'],
+    },
+    {
+      group: 'Vỏ sườn & Nước',
+      items: ['Vào nước', 'Cong sườn / Móp viền', 'Vỡ nắp lưng'],
+    },
+  ],
+};
 
-const CONDITION_PRESETS = [
-  'Máy đẹp 99%',
-  'Trầy xước nhẹ',
-  'Cấn móp viền',
-  'Nứt kính lưng',
-  'Màn xước mèo',
-  'Thiếu ốc đít',
-  'Phím kẹt',
-];
+const CONDITION_PRESETS_BY_TYPE = {
+  laptop: ['Máy đẹp 99%', 'Trầy xước nhẹ vỏ', 'Cấn góc máy', 'Hở / Xệ bản lề', 'Mòn phím / Trackpad', 'Thiếu ốc đáy'],
+  default: ['Máy đẹp 99%', 'Trầy xước nhẹ', 'Cấn móp viền', 'Nứt kính lưng', 'Màn xước mèo', 'Thiếu ốc đít'],
+};
 
 const DEPOSIT_PRESETS = [
   { label: '0 đ', value: 0 },
@@ -189,26 +169,26 @@ export const TechDeviceIntakePage = () => {
     model_name: '',
     serial_number: '',
     imei: '',
-    device_color: 'Titan Tự Nhiên (Natural Titanium)',
-    device_capacity: '256 GB',
+    device_color: '',
+    device_capacity: '',
     power_status: 'on',
-    battery_health: '86%',
-    included_accessories: 'Cáp sạc Type-C, Ốp lưng chống sốc',
+    battery_health: '',
+    included_accessories: '',
     passcode: '',
     is_urgent: false,
     customer_backup_consent: true,
     issue_description: '',
-    condition_notes: 'Thân máy trầy xước nhẹ theo thời gian, các phím bấm bình thường',
+    condition_notes: '',
     condition_screen: 'Nguyên vẹn, không nứt vỡ',
-    condition_back: 'Trầy nhẹ viền máy',
+    condition_back: 'Trầy nhẹ bình thường',
     condition_water: false,
     technician_diagnosis: '',
     repair_method: '',
     estimated_duration_minutes: 90,
-    labor_cost: 300000,
-    parts_cost: 1200000,
-    estimated_cost: 1500000,
-    deposit_amount: 300000,
+    labor_cost: '',
+    parts_cost: '',
+    estimated_cost: '',
+    deposit_amount: '',
     payment_method: 'cash',
     customer_sim_card: false,
     customer_memory_card: false,
@@ -227,72 +207,58 @@ export const TechDeviceIntakePage = () => {
   const [createdOrder, setCreatedOrder] = useState(null);
   const [isPrintOpen, setIsPrintOpen] = useState(false);
 
-  // Gợi ý Model máy năng động theo Hãng sản xuất
+  const sortedBrands = useMemo(
+    () => sortBrandsForCategory(brands, formData.category_id),
+    [brands, formData.category_id]
+  );
+
   const selectedBrand = brands.find((b) => String(b.id) === String(formData.brand_id));
-  const brandName = selectedBrand?.brand_name?.toLowerCase() || '';
+  const selectedCategory = categories.find((c) => String(c.id) === String(formData.category_id));
 
-  let currentBrandModels = [
-    'iPhone 15 Pro Max',
-    'iPhone 15 Pro',
-    'iPhone 14 Pro Max',
-    'iPhone 13 Pro Max',
-    'iPhone 12',
-    'iPhone 11',
-    'iPad Pro M2',
-    'MacBook Pro M3',
-  ];
+  const intakeDeviceCtx = useMemo(
+    () =>
+      resolveDeviceContext({
+        category_id: formData.category_id,
+        category_name: selectedCategory?.category_name || '',
+        brand_name: selectedBrand?.brand_name || '',
+        model_name: formData.model_name,
+      }),
+    [formData.category_id, formData.model_name, selectedCategory, selectedBrand]
+  );
 
-  if (brandName.includes('samsung')) {
-    currentBrandModels = [
-      'Galaxy S24 Ultra',
-      'Galaxy S23 Ultra',
-      'Galaxy Z Fold 5',
-      'Galaxy Z Flip 5',
-      'Galaxy A54 5G',
-      'Galaxy A15',
-      'Galaxy Tab S9',
-    ];
-  } else if (brandName.includes('xiaomi') || brandName.includes('redmi')) {
-    currentBrandModels = [
-      'Xiaomi 14 Ultra',
-      'Xiaomi 13 Pro',
-      'Redmi Note 13 Pro+',
-      'POCO X6 Pro',
-      'Redmi 13C',
-    ];
-  } else if (brandName.includes('oppo')) {
-    currentBrandModels = [
-      'Find X7 Ultra',
-      'Find N3 Flip',
-      'Reno 11 Pro 5G',
-      'OPPO A78',
-      'OPPO Reno 10',
-    ];
-  } else if (brandName.includes('vivo')) {
-    currentBrandModels = ['Vivo X100 Pro', 'Vivo V29 5G', 'Vivo Y36', 'iQOO 12'];
-  } else if (brandName.includes('realme')) {
-    currentBrandModels = ['Realme GT5 Pro', 'Realme 11 Pro+', 'Realme C55'];
-  } else if (brandName.includes('dell')) {
-    currentBrandModels = ['Dell XPS 15 9530', 'Dell XPS 13 Plus', 'Dell Inspiron 15', 'Dell Latitude 7420'];
-  } else if (brandName.includes('asus')) {
-    currentBrandModels = ['Asus ROG Strix G16', 'Asus ZenBook 14 OLED', 'Asus TUF Gaming F15'];
-  } else if (brandName.includes('hp')) {
-    currentBrandModels = ['HP Envy 16', 'HP Pavilion 15', 'HP Omen 16', 'HP Spectre x360'];
-  } else if (brandName.includes('lenovo')) {
-    currentBrandModels = ['ThinkPad X1 Carbon', 'Legion 5 Pro', 'IdeaPad Slim 5'];
-  }
+  const currentBrandModels = useMemo(
+    () => getModelSuggestions(intakeDeviceCtx, selectedBrand?.brand_name || ''),
+    [intakeDeviceCtx, selectedBrand]
+  );
+
+  const activeDeviceType = intakeDeviceCtx.deviceType || 'phone';
+  const CAPACITY_PRESETS = CAPACITY_PRESETS_BY_TYPE[activeDeviceType] || CAPACITY_PRESETS_BY_TYPE.default;
+  const ACCESSORIES_PRESETS = ACCESSORIES_PRESETS_BY_TYPE[activeDeviceType] || ACCESSORIES_PRESETS_BY_TYPE.default;
+  const SYMPTOM_PRESETS =
+    activeDeviceType === 'laptop' || activeDeviceType === 'pc'
+      ? SYMPTOM_PRESETS_BY_TYPE.laptop
+      : SYMPTOM_PRESETS_BY_TYPE.default;
+  const CONDITION_PRESETS =
+    activeDeviceType === 'laptop' || activeDeviceType === 'pc'
+      ? CONDITION_PRESETS_BY_TYPE.laptop
+      : CONDITION_PRESETS_BY_TYPE.default;
 
   // Helpers chọn nhanh
   const handleToggleAccessory = (acc) => {
-    if (acc === 'Không kèm phụ kiện') {
-      setFormData((prev) => ({ ...prev, included_accessories: 'Không kèm phụ kiện' }));
+    if (acc === 'Không phụ kiện' || acc === 'Không kèm phụ kiện') {
+      setFormData((prev) => ({
+        ...prev,
+        included_accessories: prev.included_accessories === 'Không phụ kiện' ? '' : 'Không phụ kiện',
+      }));
       return;
     }
     setFormData((prev) => {
       let current = prev.included_accessories
         ? prev.included_accessories.split(',').map((s) => s.trim()).filter(Boolean)
         : [];
-      current = current.filter((s) => s !== 'Không kèm phụ kiện' && s !== 'Không giữ phụ kiện');
+      current = current.filter(
+        (s) => s !== 'Không phụ kiện' && s !== 'Không kèm phụ kiện' && s !== 'Không giữ phụ kiện'
+      );
       if (current.includes(acc)) {
         current = current.filter((s) => s !== acc);
       } else {
@@ -373,7 +339,11 @@ export const TechDeviceIntakePage = () => {
   };
 
   const handleRemovePhoto = (index) => {
-    setDevicePhotos((prev) => prev.filter((_, i) => i !== index));
+    setDevicePhotos((prev) => {
+      const target = prev[index];
+      if (target?.preview) URL.revokeObjectURL(target.preview);
+      return prev.filter((_, i) => i !== index);
+    });
   };
 
   useEffect(() => {
@@ -410,8 +380,13 @@ export const TechDeviceIntakePage = () => {
 
   const handleQuickCreateCustomer = async (e) => {
     e.preventDefault();
-    if (!quickCustName.trim() || !quickCustPhone.trim()) {
-      toast.error('Vui lòng nhập họ tên và số điện thoại');
+    if (!quickCustName.trim() || quickCustName.trim().length < 2) {
+      toast.error('Vui lòng nhập họ tên khách hàng hợp lệ');
+      return;
+    }
+    const phoneCheck = validatePhone(quickCustPhone);
+    if (!phoneCheck.isValid) {
+      toast.error(phoneCheck.message);
       return;
     }
     setSubmittingCust(true);
@@ -436,7 +411,7 @@ export const TechDeviceIntakePage = () => {
       setQuickCustEmail('');
       setQuickCustAddress('');
     } catch (err) {
-      toast.error(err.message || 'Lỗi khi tạo khách hàng');
+      toast.error(getApiErrorMessage(err, 'Lỗi khi tạo khách hàng'));
     } finally {
       setSubmittingCust(false);
     }
@@ -599,7 +574,7 @@ export const TechDeviceIntakePage = () => {
       toast.success(`Tiếp nhận thiết bị thành công! Mã đơn: ${newOrder?.order_code || 'ORD'}`);
     } catch (err) {
       console.error(err);
-      toast.error(err.response?.data?.message || 'Lỗi khi tạo đơn tiếp nhận thiết bị');
+      toast.error(getApiErrorMessage(err, 'Lỗi khi tạo đơn tiếp nhận thiết bị'));
     } finally {
       setLoading(false);
     }
@@ -607,18 +582,28 @@ export const TechDeviceIntakePage = () => {
 
   const handleReset = () => {
     setCreatedOrder(null);
+    setDevicePhotos((prev) => {
+      prev.forEach((p) => p?.preview && URL.revokeObjectURL(p.preview));
+      return [];
+    });
     setFormData((prev) => ({
       ...prev,
       model_name: '',
       serial_number: '',
       imei: '',
+      device_color: '',
+      device_capacity: '',
+      battery_health: '',
+      included_accessories: '',
       issue_description: '',
+      condition_notes: '',
       passcode: '',
+      labor_cost: '',
+      parts_cost: '',
       estimated_cost: '',
       deposit_amount: '',
       appointment_date: '',
     }));
-    setDevicePhotos([]);
   };
 
   return (
@@ -740,11 +725,14 @@ export const TechDeviceIntakePage = () => {
           {/* CỘT TRÁI: Thông tin khách hàng & Cấu hình phần cứng (7 cols) */}
           <div className="lg:col-span-7 space-y-3.5">
             {/* 1. Khách hàng */}
-            <div className="pos-card p-3.5 space-y-3">
+            <div className="pos-card p-4 space-y-3 border-t-2 border-t-blue-600">
               <div className="flex items-center justify-between">
-                <h3 className="pos-section-title">
+                <h3 className="pos-section-title mb-0 border-b-0 pb-0">
+                  <span className="w-5 h-5 rounded-md bg-blue-600 text-white text-[10px] font-black inline-flex items-center justify-center">
+                    1
+                  </span>
                   <User className="h-3.5 w-3.5 text-blue-600" />
-                  1. Khách hàng bàn giao
+                  <span>Khách hàng bàn giao</span>
                 </h3>
                 <button
                   type="button"
@@ -814,10 +802,13 @@ export const TechDeviceIntakePage = () => {
             </div>
 
             {/* 2. Cấu hình phần cứng & Định danh máy */}
-            <div className="pos-card p-3.5 space-y-3">
+            <div className="pos-card p-4 space-y-3 border-t-2 border-t-indigo-600">
               <h3 className="pos-section-title">
-                <Smartphone className="h-3.5 w-3.5 text-blue-600" />
-                2. Thông tin thiết bị
+                <span className="w-5 h-5 rounded-md bg-indigo-600 text-white text-[10px] font-black inline-flex items-center justify-center">
+                  2
+                </span>
+                <Smartphone className="h-3.5 w-3.5 text-indigo-600" />
+                <span>Thông tin thiết bị</span>
               </h3>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -828,7 +819,7 @@ export const TechDeviceIntakePage = () => {
                     onChange={(e) => setFormData({ ...formData, brand_id: e.target.value })}
                     className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:bg-white focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
                   >
-                    {brands.map((b) => (
+                    {sortedBrands.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.brand_name}
                       </option>
@@ -863,7 +854,13 @@ export const TechDeviceIntakePage = () => {
                     type="text"
                     required
                     list="model-suggestions"
-                    placeholder="VD: iPhone 15 Pro..."
+                    placeholder={
+                      activeDeviceType === 'laptop'
+                        ? 'VD: Dell XPS 15, MacBook Air M2...'
+                        : activeDeviceType === 'tablet'
+                        ? 'VD: iPad Pro 11 M2, Galaxy Tab S9...'
+                        : 'VD: iPhone 15 Pro, Galaxy S24...'
+                    }
                     value={formData.model_name}
                     onChange={(e) => setFormData({ ...formData, model_name: e.target.value })}
                     className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:bg-white focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
@@ -1143,10 +1140,13 @@ export const TechDeviceIntakePage = () => {
           {/* CỘT PHẢI: Triệu chứng, Ngoại quan & Bóc tách tài chính (5 cols) */}
           <div className="lg:col-span-5 space-y-3.5">
             {/* 3. Triệu chứng & Ngoại quan */}
-            <div className="pos-card p-3.5 space-y-3">
+            <div className="pos-card p-4 space-y-3 border-t-2 border-t-amber-500">
               <h3 className="pos-section-title">
+                <span className="w-5 h-5 rounded-md bg-amber-500 text-white text-[10px] font-black inline-flex items-center justify-center">
+                  3
+                </span>
                 <AlertCircle className="h-3.5 w-3.5 text-amber-500" />
-                3. Tình trạng & Lỗi máy
+                <span>Tình trạng & Lỗi máy</span>
               </h3>
 
               <div>
@@ -1171,11 +1171,11 @@ export const TechDeviceIntakePage = () => {
                   className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:bg-white focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
                 />
                 
-                {/* Bộ nút chọn nhanh Pan Bệnh thường gặp */}
-                <div className="mt-2 space-y-1.5 p-2 bg-slate-50/80 border border-slate-200 rounded-lg">
+                {/* Bộ nút chọn nhanh Pan Bệnh thường gặp — bố cục lưới 2 cột gọn dễ quét */}
+                <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 bg-slate-50/90 border border-slate-200/80 rounded-xl">
                   {SYMPTOM_PRESETS.map((grp) => (
-                    <div key={grp.group} className="space-y-1">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase">{grp.group}:</span>
+                    <div key={grp.group} className="space-y-1 bg-white p-2 rounded-lg border border-slate-100">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block">{grp.group}</span>
                       <div className="flex flex-wrap gap-1">
                         {grp.items.map((item) => {
                           const isSelected = formData.issue_description.includes(item);
@@ -1273,10 +1273,13 @@ export const TechDeviceIntakePage = () => {
             </div>
 
             {/* 4. Bóc tách tài chính, tiền cọc & Hóa đơn VAT */}
-            <div className="pos-card p-3.5 space-y-3">
+            <div className="pos-card p-4 space-y-3 border-t-2 border-t-emerald-600">
               <h3 className="pos-section-title">
+                <span className="w-5 h-5 rounded-md bg-emerald-600 text-white text-[10px] font-black inline-flex items-center justify-center">
+                  4
+                </span>
                 <DollarSign className="h-3.5 w-3.5 text-emerald-600" />
-                4. Chi phí & Thanh toán
+                <span>Chi phí & Thanh toán</span>
               </h3>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1439,12 +1442,20 @@ export const TechDeviceIntakePage = () => {
               </div>
             </div>
 
-            {/* Nút gửi tạo đơn */}
-            <div className="pos-card p-3 space-y-1.5">
+            {/* Nút gửi tạo đơn kèm tóm tắt nhanh */}
+            <div className="pos-card p-3.5 space-y-2.5 bg-gradient-to-br from-slate-50 to-blue-50/40">
+              <div className="flex items-center justify-between text-xs px-1">
+                <span className="text-slate-500 font-medium">Tổng báo giá tạm tính:</span>
+                <span className="font-mono tabular-nums font-black text-sm text-blue-700">
+                  {Number(formData.estimated_cost || 0) > 0
+                    ? `${Number(formData.estimated_cost).toLocaleString('vi-VN')} đ`
+                    : 'Đo kiểm báo giá sau'}
+                </span>
+              </div>
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm shadow-blue-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 <FilePlus2 className="h-4 w-4" />
                 <span>{loading ? 'Đang khởi tạo...' : 'Khởi Tạo Phiếu Tiếp Nhận Máy'}</span>

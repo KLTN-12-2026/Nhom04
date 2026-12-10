@@ -53,7 +53,7 @@ export const OrderStatusTimeline = ({ currentStatusId, timeline = [] }) => {
                     ? 'bg-indigo-600 text-white shadow-sm'
                     : isCurrent
                     ? 'bg-white border-2 border-indigo-600 text-indigo-600 ring-4 ring-indigo-100 scale-110'
-                    : 'bg-white border border-slate-300 text-slate-400'
+                    : 'bg-white border border-slate-300 text-slate-600'
                 }`}
               >
                 {isPassed ? (
@@ -70,7 +70,7 @@ export const OrderStatusTimeline = ({ currentStatusId, timeline = [] }) => {
                     ? 'text-indigo-600 font-bold'
                     : isPassed
                     ? 'text-slate-700'
-                    : 'text-slate-400'
+                    : 'text-slate-600'
                 }`}
               >
                 {step.label}
@@ -92,7 +92,7 @@ export const OrderStatusTimeline = ({ currentStatusId, timeline = [] }) => {
                 <span className="text-[11px] text-slate-400 shrink-0 font-mono">
                   {formatDateTime(item.created_at || item.createdAt)}
                 </span>
-                <span className="font-semibold text-slate-800">
+                <span className="font-semibold text-slate-800 shrink-0 whitespace-nowrap">
                   {item.OrderStatus?.status_name || item.status_name || 'Cập nhật'}:
                 </span>
                 <span className="italic text-slate-600">{item.note || 'Không có ghi chú'}</span>

@@ -413,14 +413,29 @@ const handleChatbotWebhook = async (payload) => {
 };
 
 /**
- * Lấy lịch sử chat theo session_id
+ * Lấy lịch sử chat theo session_id (kiểm tra quyền sở hữu cho Customer)
  */
-const getChatHistory = async (sessionId) => {
-  return ChatHistory.findAll({
+const getChatHistory = async (sessionId, currentUser = null) => {
+  const rows = await ChatHistory.findAll({
     where: { session_id: sessionId },
     order: [['created_at', 'ASC']],
     include: [{ model: User, as: 'user', attributes: ['id', 'full_name'] }],
   });
+
+  if (currentUser) {
+    const roleName = currentUser.role ? currentUser.role.role_name : null;
+    if (roleName === 'Customer') {
+      const hasOtherUserMsg = rows.some((r) => r.user_id !== null && Number(r.user_id) !== Number(currentUser.id));
+      const ownsSession = rows.length === 0 || rows.some((r) => Number(r.user_id) === Number(currentUser.id));
+      if (hasOtherUserMsg || !ownsSession) {
+        const err = new Error('Bạn không có quyền xem lịch sử trò chuyện này');
+        err.statusCode = 403;
+        throw err;
+      }
+    }
+  }
+
+  return rows;
 };
 
 module.exports = { handleChatbotWebhook, getChatHistory };

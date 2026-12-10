@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Layers,
   Plus,
@@ -11,7 +11,8 @@ import {
   CheckCircle2,
   Tag,
   FolderTree,
-  SlidersHorizontal
+  SlidersHorizontal,
+  RotateCcw
 } from 'lucide-react';
 import Button from '../../components/common/Button';
 import Input, { Select } from '../../components/common/Input';
@@ -19,6 +20,12 @@ import Modal from '../../components/common/Modal';
 import Table from '../../components/common/Table';
 import { servicesApi } from '../../api/services.api';
 import { formatCurrency } from '../../utils/formatters';
+import {
+  DEVICE_FILTER_OPTIONS,
+  DEVICE_TYPE_LABELS,
+  classifyCatalogItem,
+  normalizeCatalogText,
+} from '../../utils/deviceCatalogFilter';
 import toast from 'react-hot-toast';
 
 export const ServicesPage = () => {
@@ -26,6 +33,7 @@ export const ServicesPage = () => {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
+  const [deviceFilter, setDeviceFilter] = useState('all');
   const [selectedCatFilter, setSelectedCatFilter] = useState('ALL');
 
   // Add/Edit modal
@@ -140,19 +148,49 @@ export const ServicesPage = () => {
     }
   };
 
-  // Filtered services
-  const filteredServices = services.filter((s) => {
-    if (selectedCatFilter !== 'ALL' && String(s.category_id) !== String(selectedCatFilter)) {
-      return false;
+  // Dịch vụ khớp loại thiết bị đang chọn
+  const deviceScopedServices = useMemo(() => {
+    if (deviceFilter === 'all') return services;
+    return services.filter((s) => {
+      const cls = classifyCatalogItem(s);
+      return cls.isUniversal || cls.targetTypes.includes(deviceFilter);
+    });
+  }, [services, deviceFilter]);
+
+  // Chỉ giữ nhóm dịch vụ có ít nhất 1 dịch vụ thuộc loại thiết bị đang chọn
+  const visibleCategories = useMemo(() => {
+    if (deviceFilter === 'all') return categories;
+    return categories.filter((cat) =>
+      deviceScopedServices.some((s) => String(s.category_id) === String(cat.id))
+    );
+  }, [categories, deviceScopedServices, deviceFilter]);
+
+  useEffect(() => {
+    if (
+      selectedCatFilter !== 'ALL' &&
+      !visibleCategories.some((c) => String(c.id) === String(selectedCatFilter))
+    ) {
+      setSelectedCatFilter('ALL');
     }
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      const matchName = (s.service_name || s.name || '').toLowerCase().includes(q);
-      const matchDesc = (s.description || '').toLowerCase().includes(q);
-      return matchName || matchDesc;
-    }
-    return true;
-  });
+  }, [selectedCatFilter, visibleCategories]);
+
+  // Filtered services (theo Thiết bị + Nhóm dịch vụ + Tìm kiếm không dấu)
+  const filteredServices = useMemo(() => {
+    const q = normalizeCatalogText(search);
+    return deviceScopedServices.filter((s) => {
+      if (selectedCatFilter !== 'ALL' && String(s.category_id) !== String(selectedCatFilter)) {
+        return false;
+      }
+      if (q) {
+        const matchName = normalizeCatalogText(s.service_name || s.name || '').includes(q);
+        const matchDesc = normalizeCatalogText(s.description || '').includes(q);
+        const cat = s.category || categories.find((c) => c.id === s.category_id);
+        const matchCat = normalizeCatalogText(cat?.category_name || s.category_name || '').includes(q);
+        return matchName || matchDesc || matchCat;
+      }
+      return true;
+    });
+  }, [deviceScopedServices, selectedCatFilter, search, categories]);
 
   const columns = [
     {
@@ -168,17 +206,29 @@ export const ServicesPage = () => {
       ),
     },
     {
-      header: 'Nhóm Dịch Vụ',
+      header: 'Thiết Bị / Nhóm Dịch Vụ',
       accessor: 'category',
       render: (row) => {
         const cat = row.category || categories.find((c) => c.id === row.category_id);
         const catName = cat?.category_name || row.category_name;
-        return catName ? (
-          <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200/80 px-2 py-0.5 rounded-md">
-            {catName}
-          </span>
-        ) : (
-          <span className="text-[11px] text-slate-400 italic">Chưa phân nhóm</span>
+        const cls = classifyCatalogItem(row);
+        const deviceLabel =
+          cls.isUniversal || cls.targetTypes.length === 0
+            ? 'Đa thiết bị'
+            : cls.targetTypes.map((t) => DEVICE_TYPE_LABELS[t] || t).join(' / ');
+        return (
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md">
+              {deviceLabel}
+            </span>
+            {catName ? (
+              <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200/80 px-2 py-0.5 rounded-md">
+                {catName}
+              </span>
+            ) : (
+              <span className="text-[11px] text-slate-400 italic">Chưa phân nhóm</span>
+            )}
+          </div>
         );
       },
     },
@@ -319,9 +369,46 @@ export const ServicesPage = () => {
         </div>
       </div>
 
-      {/* Search & Category Tabs */}
+      {/* Search, Device Type Pills & Category Tabs */}
       <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs space-y-2.5">
-        {/* Category Tabs */}
+        {/* Device Type Filter Pills */}
+        <div className="flex items-center gap-1.5 flex-wrap pb-1.5 border-b border-slate-100">
+          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1">Thiết bị:</span>
+          {DEVICE_FILTER_OPTIONS.map((dt) => {
+            const count =
+              dt.id === 'all'
+                ? services.length
+                : services.filter((s) => {
+                    const cls = classifyCatalogItem(s);
+                    return cls.isUniversal || cls.targetTypes.includes(dt.id);
+                  }).length;
+            if (dt.id !== 'all' && count === 0) return null;
+            const active = deviceFilter === dt.id;
+            return (
+              <button
+                key={dt.id}
+                type="button"
+                onClick={() => setDeviceFilter(dt.id)}
+                className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors flex items-center gap-1.5 ${
+                  active
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                }`}
+              >
+                <span>{dt.label}</span>
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                    active ? 'bg-white/20 text-white' : 'bg-white text-slate-600'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Category Tabs (tương ứng loại thiết bị đang chọn) */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           <button
             type="button"
@@ -338,12 +425,12 @@ export const ServicesPage = () => {
                 selectedCatFilter === 'ALL' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
               }`}
             >
-              {services.length}
+              {deviceScopedServices.length}
             </span>
           </button>
 
-          {categories.map((cat) => {
-            const count = services.filter((s) => s.category_id === cat.id).length;
+          {visibleCategories.map((cat) => {
+            const count = deviceScopedServices.filter((s) => s.category_id === cat.id).length;
             const isSelected = String(selectedCatFilter) === String(cat.id);
             return (
               <button
@@ -370,15 +457,31 @@ export const ServicesPage = () => {
         </div>
 
         {/* Search text box */}
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm kiếm gói dịch vụ theo tên hoặc mô tả..."
-            className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 placeholder-slate-400 focus:bg-white focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all"
-          />
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm kiếm gói dịch vụ theo tên, nhóm hoặc mô tả (không cần dấu)..."
+              className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 placeholder-slate-400 focus:bg-white focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all"
+            />
+          </div>
+          {(search || deviceFilter !== 'all' || selectedCatFilter !== 'ALL') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setDeviceFilter('all');
+                setSelectedCatFilter('ALL');
+              }}
+              className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-lg transition-colors flex items-center gap-1 shrink-0"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>Đặt lại</span>
+            </button>
+          )}
         </div>
       </div>
 

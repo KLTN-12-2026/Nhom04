@@ -44,7 +44,7 @@ const changePassword = async (req, res, next) => {
   try {
     const { current_password, new_password } = req.body;
     const result = await authService.changePassword(req.user.id, current_password, new_password);
-    return successResponse(res, result.message);
+    return successResponse(res, result.message, { accessToken: result.accessToken });
   } catch (err) {
     next(err);
   }

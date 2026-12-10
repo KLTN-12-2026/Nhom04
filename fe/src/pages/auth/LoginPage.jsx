@@ -61,7 +61,7 @@ export const LoginPage = () => {
         <div className="absolute inset-0 z-0">
           <img
             src="/images/vn-techs-bench.jpg"
-            alt="Phòng kỹ thuật RepairFlow"
+            alt="Phòng kỹ thuật FixMate"
             className="w-full h-full object-cover object-center opacity-25 brightness-90 filter contrast-110"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/85 to-slate-900/90" />
@@ -78,7 +78,7 @@ export const LoginPage = () => {
               <Wrench className="w-4 h-4" />
             </div>
             <span className="text-sm font-black tracking-wider uppercase text-white">
-              Repair<span className="text-indigo-400">Flow</span> ERP
+              Fix<span className="text-indigo-400">Mate</span> ERP
             </span>
           </div>
         </div>
@@ -152,7 +152,7 @@ export const LoginPage = () => {
                 Đăng Nhập Hệ Thống
               </h1>
               <p className="text-xs text-slate-500 mt-1.5">
-                Vui lòng nhập thông tin tài khoản để truy cập vào hệ thống RepairFlow
+                Vui lòng nhập thông tin tài khoản để truy cập vào hệ thống FixMate
               </p>
             </div>
 
@@ -171,7 +171,7 @@ export const LoginPage = () => {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@repairflow.vn hoặc customer@gmail.com"
+                    placeholder="name@fixmate.vn hoặc customer@gmail.com"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50/50 pl-10 pr-3.5 py-2.5 text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium"
                   />
                 </div>

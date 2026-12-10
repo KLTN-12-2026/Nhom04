@@ -3,7 +3,7 @@ export const NEWS_CATEGORIES = [
   { id: 'khuyen-mai', name: 'Khuyến mãi & Ưu đãi' },
   { id: 'kien-thuc', name: 'Cẩm nang kỹ thuật' },
   { id: 'canh-bao', name: 'Cảnh báo thị trường' },
-  { id: 'tin-tuc', name: 'Hệ thống RepairFlow' },
+  { id: 'tin-tuc', name: 'Hệ thống FixMate' },
   { id: 'meo-vat', name: 'Mẹo hay sử dụng' },
 ];
 
@@ -24,14 +24,14 @@ export const NEWS_ARTICLES = [
     featured: true,
     tags: ['iPhone', 'Thay pin', 'Khuyến mãi', 'Pin Pisen'],
     author: {
-      name: 'Ban Biên Tập RepairFlow',
+      name: 'Ban Biên Tập FixMate',
       role: 'Phòng Truyền Thông & CSKH',
       avatar: '/images/avatar-customer-long.jpg',
     },
     content: `
 ## Chương trình ưu đãi tháng 10/2026
 
-Nhân dịp mở rộng hệ thống toàn quốc, **RepairFlow** trân trọng gửi tới quý khách hàng chương trình ưu đãi đặc biệt: **Giảm trực tiếp 30% chi phí thay pin iPhone chính hãng** cho toàn bộ các dòng máy từ **iPhone 12 Series đến iPhone 15 Pro Max**.
+Nhân dịp mở rộng hệ thống toàn quốc, **FixMate** trân trọng gửi tới quý khách hàng chương trình ưu đãi đặc biệt: **Giảm trực tiếp 30% chi phí thay pin iPhone chính hãng** cho toàn bộ các dòng máy từ **iPhone 12 Series đến iPhone 15 Pro Max**.
 
 Toàn bộ pin thay thế đều là pin chuẩn dung lượng bóc máy OEM hoặc thương hiệu Pisen/Deji cao cấp đạt chứng nhận an toàn CE/FCC quốc tế.
 
@@ -56,7 +56,7 @@ Toàn bộ pin thay thế đều là pin chuẩn dung lượng bóc máy OEM ho�
 | iPhone 15 / 15 Plus | 750.000đ | **525.000đ** | -225.000đ | 12 Tháng |
 | iPhone 15 Pro / 15 Pro Max | 950.000đ | **665.000đ** | -285.000đ | 12 Tháng |
 
-### 5 Bước chuẩn hóa khi thay pin tại RepairFlow
+### 5 Bước chuẩn hóa khi thay pin tại FixMate
 
 1. **Đo kiểm sức khỏe pin miễn phí:** Dùng máy chuyên dụng kiểm tra dung lượng thực tế, số lần sạc (cycle count) và dòng xả của pin cũ.
 2. **Ký tên lên linh kiện:** Khách hàng trực tiếp ký tên lên màn hình, mainboard và pin cũ để bảo vệ tài sản 100%.
@@ -74,7 +74,7 @@ Toàn bộ pin thay thế đều là pin chuẩn dung lượng bóc máy OEM ho�
     categoryId: 'kien-thuc',
     categoryColor: 'text-blue-700 bg-blue-50 border-blue-200',
     title: 'Quy trình KCS 12 bước kiểm định thiết bị sau sửa chữa — Cam kết chất lượng từng ca',
-    excerpt: 'Mỗi thiết bị rời khỏi bàn kỹ thuật RepairFlow đều phải vượt qua 12 điểm kiểm tra nghiêm ngặt: màn hình, cảm ứng, pin, camera, loa, mic, sóng, Wi-Fi, GPS, Face ID, Touch ID và tốc độ sạc.',
+    excerpt: 'Mỗi thiết bị rời khỏi bàn kỹ thuật FixMate đều phải vượt qua 12 điểm kiểm tra nghiêm ngặt: màn hình, cảm ứng, pin, camera, loa, mic, sóng, Wi-Fi, GPS, Face ID, Touch ID và tốc độ sạc.',
     image: '/images/vn-techs-bench.jpg',
     date: '2026-09-20',
     readTime: '5 phút',
@@ -88,13 +88,13 @@ Toàn bộ pin thay thế đều là pin chuẩn dung lượng bóc máy OEM ho�
       avatar: '/images/vn-chief-tech.jpg',
     },
     content: `
-## Tại sao RepairFlow áp dụng bộ tiêu chuẩn KCS 12 bước?
+## Tại sao FixMate áp dụng bộ tiêu chuẩn KCS 12 bước?
 
 Sau nhiều năm tiếp nhận và xử lý hàng chục nghìn ca sửa chữa điện thoại, laptop tại Việt Nam, chúng tôi nhận thấy rằng **hơn 85% khiếu nại phát sinh sau sửa chữa** xuất phát từ việc thợ sửa vội vàng bàn giao máy mà không kiểm tra chéo các tính năng liên đới.
 
 Ví dụ: Thay màn hình nhưng quên test Face ID / True Tone; thay pin nhưng làm lệch cáp ăng-ten sóng ngầm; hoặc vệ sinh laptop nhưng quên gắn cáp touchpad.
 
-Từ năm 2024, RepairFlow đã ban hành **Bộ Quy Trình KCS 12 Điểm Nghiêm Ngặt** bắt buộc kỹ thuật viên độc lập (KCS Inspector) phải ký duyệt trước khi thiết bị được đưa ra quầy giao dịch.
+Từ năm 2024, FixMate đã ban hành **Bộ Quy Trình KCS 12 Điểm Nghiêm Ngặt** bắt buộc kỹ thuật viên độc lập (KCS Inspector) phải ký duyệt trước khi thiết bị được đưa ra quầy giao dịch.
 
 ### 12 Tiêu chí kiểm định bắt buộc (KCS Checklist)
 
@@ -113,7 +113,7 @@ Từ năm 2024, RepairFlow đã ban hành **Bộ Quy Trình KCS 12 Điểm Nghi�
 
 ### Cam kết bồi thường nếu vi phạm quy trình
 
-Nếu khách hàng phát hiện bất kỳ tính năng nào nguyên vẹn trước khi nhận máy nhưng bị suy giảm sau khi kỹ thuật viên thao tác, RepairFlow cam kết:
+Nếu khách hàng phát hiện bất kỳ tính năng nào nguyên vẹn trước khi nhận máy nhưng bị suy giảm sau khi kỹ thuật viên thao tác, FixMate cam kết:
 - **Khắc phục hoặc thay mới linh kiện chính hãng 100% miễn phí.**
 - **Tặng voucher dịch vụ 500.000đ** cho lần sử dụng kế tiếp.
 - Gia hạn thêm 06 tháng bảo hành cho toàn bộ thiết bị.
@@ -126,7 +126,7 @@ Nếu khách hàng phát hiện bất kỳ tính năng nào nguyên vẹn trư�
     categoryId: 'canh-bao',
     categoryColor: 'text-rose-700 bg-rose-50 border-rose-200',
     title: 'Cảnh báo: Màn hình iPhone 15 giả tràn lan thị trường — 5 cách phân biệt linh kiện zin tại chỗ',
-    excerpt: 'Nhiều cơ sở sửa chữa không uy tín đang sử dụng màn hình INCELL giá rẻ thay thế màn hình OLED zin của iPhone 15. RepairFlow hướng dẫn khách hàng 5 cách phân biệt ngay tại chỗ.',
+    excerpt: 'Nhiều cơ sở sửa chữa không uy tín đang sử dụng màn hình INCELL giá rẻ thay thế màn hình OLED zin của iPhone 15. FixMate hướng dẫn khách hàng 5 cách phân biệt ngay tại chỗ.',
     image: '/images/genuine-parts.jpg',
     date: '2026-09-10',
     readTime: '6 phút',
@@ -167,7 +167,7 @@ Màn hình nhái hiện nay được làm giả ron, dán tem nhái Apple rất 
 5. **Test cảm ứng 10 điểm vuốt chéo:**
    - Mở ứng dụng ghi chú hoặc game, dùng 10 đầu ngón tay vuốt chéo nhanh. Màn zin nhận mượt mà 100%, không bị đứt đoạn nét vẽ.
 
-> **Lời khuyên từ RepairFlow:** Trước khi đồng ý thay màn hình, quý khách hãy yêu cầu kỹ thuật viên cho soi mã QR khắc laser trên cổ cáp màn hình và yêu cầu bảo hành hiển thị tối thiểu 06 tháng bao gồm cả lỗi sọc màn.
+> **Lời khuyên từ FixMate:** Trước khi đồng ý thay màn hình, quý khách hãy yêu cầu kỹ thuật viên cho soi mã QR khắc laser trên cổ cáp màn hình và yêu cầu bảo hành hiển thị tối thiểu 06 tháng bao gồm cả lỗi sọc màn.
     `,
   },
   {
@@ -193,7 +193,7 @@ Màn hình nhái hiện nay được làm giả ron, dán tem nhái Apple rất 
     content: `
 ## Sai lầm chết người: Vùi thùng gạo và sấy máy sấy tóc!
 
-Mỗi tuần, phòng kỹ thuật RepairFlow tiếp nhận hàng chục chiếc iPhone và MacBook bị chập cháy IC nguồn do chủ nhân làm rơi xuống nước và xử lý sai cách:
+Mỗi tuần, phòng kỹ thuật FixMate tiếp nhận hàng chục chiếc iPhone và MacBook bị chập cháy IC nguồn do chủ nhân làm rơi xuống nước và xử lý sai cách:
 - **Cắm sạc thử xem máy còn sống không:** Nước dẫn điện sẽ làm chập đường 19V vào thẳng CPU / GPU, biến lỗi nhẹ thành hỏng bo mạch vĩnh viễn.
 - **Dùng máy sấy tóc thổi:** Luồng gió nóng sẽ đẩy các giọt nước len sâu hơn vào bên trong các lồng kim loại che IC.
 - **Bỏ vào thùng gạo:** Tinh bột gạo khi gặp nước sẽ nở thành hồ keo bết chặt vào chân tụ điện, gây ẩm mốc và oxy hóa chân kim loại cực nhanh.
@@ -260,7 +260,7 @@ Giá thay nguyên bộ màn hình iPhone hay Samsung chính hãng thường chi�
 - Màn hình bị đen xì hoặc chớp trắng xanh, mất hoàn toàn tín hiệu hiển thị dù máy vẫn rung chuông khi có cuộc gọi.
 - Cảm ứng bị liệt một góc hoặc toàn phần, nhảy cảm ứng loạn xạ (ma chạm).
 
-> **Công nghệ ép kính chân không tại RepairFlow:** Chúng tôi trang bị máy tách kính tự động bằng dây cắt sợi Carbon 0.03mm và máy hút bọt khí chân không công nghiệp, cam kết sau khi ép xong màn hình trong trẻo như máy mới đập hộp, không ố vàng keo.
+> **Công nghệ ép kính chân không tại FixMate:** Chúng tôi trang bị máy tách kính tự động bằng dây cắt sợi Carbon 0.03mm và máy hút bọt khí chân không công nghiệp, cam kết sau khi ép xong màn hình trong trẻo như máy mới đập hộp, không ố vàng keo.
     `,
   },
   {
@@ -270,7 +270,7 @@ Giá thay nguyên bộ màn hình iPhone hay Samsung chính hãng thường chi�
     categoryId: 'meo-vat',
     categoryColor: 'text-teal-700 bg-teal-50 border-teal-200',
     title: '5 thói quen đơn giản giúp kéo dài tuổi thọ pin MacBook lên đến 3 năm',
-    excerpt: 'Pin MacBook bị phồng là một trong những pan bệnh phổ biến nhất tại RepairFlow. Kỹ thuật viên trưởng chia sẻ 5 thói quen giúp pin laptop bền bỉ.',
+    excerpt: 'Pin MacBook bị phồng là một trong những pan bệnh phổ biến nhất tại FixMate. Kỹ thuật viên trưởng chia sẻ 5 thói quen giúp pin laptop bền bỉ.',
     image: '/images/cat-laptop-repair.jpg',
     date: '2026-08-28',
     readTime: '5 phút',
@@ -286,7 +286,7 @@ Giá thay nguyên bộ màn hình iPhone hay Samsung chính hãng thường chi�
     content: `
 ## Tại sao pin MacBook lại nhanh phồng và chai?
 
-Hằng tháng, RepairFlow tiếp nhận trung bình hơn **80 ca thay pin MacBook Air và MacBook Pro**. Điều đáng ngạc nhiên là gần một nửa trong số đó mới chỉ sử dụng được 2 năm nhưng pin đã chai trên 30% hoặc phù to làm đội cong trackpad và nứt vỏ nhôm đáy máy!
+Hằng tháng, FixMate tiếp nhận trung bình hơn **80 ca thay pin MacBook Air và MacBook Pro**. Điều đáng ngạc nhiên là gần một nửa trong số đó mới chỉ sử dụng được 2 năm nhưng pin đã chai trên 30% hoặc phù to làm đội cong trackpad và nứt vỏ nhôm đáy máy!
 
 Nguyên nhân cốt lõi không phải do pin kém mà do thói quen sử dụng tích tụ nhiệt lượng quá mức.
 
@@ -306,17 +306,17 @@ Nguyên nhân cốt lõi không phải do pin kém mà do thói quen sử dụng
    - Dùng củ sạc trôi nổi rẻ tiền có độ gợn sóng điện áp cao (Ripple Voltage) sẽ làm hỏng mạch sạc SMC / Magsafe và làm giảm tuổi thọ cell pin nhanh gấp đôi.
 
 5. **Vệ sinh quạt tản nhiệt và thay keo tản nhiệt định kỳ mỗi năm một lần:**
-   - Bụi mịn bám kín phiến đồng tản nhiệt sẽ khiến quạt quay tối đa công suất mà máy vẫn nóng ran. Một buổi vệ sinh 30 phút tại RepairFlow sẽ giúp máy hạ ngay từ 10 - 15 độ C.
+   - Bụi mịn bám kín phiến đồng tản nhiệt sẽ khiến quạt quay tối đa công suất mà máy vẫn nóng ran. Một buổi vệ sinh 30 phút tại FixMate sẽ giúp máy hạ ngay từ 10 - 15 độ C.
     `,
   },
   {
     id: 7,
     slug: 'ra-mat-he-thong-bao-hanh-dien-tu',
-    category: 'Hệ thống RepairFlow',
+    category: 'Hệ thống FixMate',
     categoryId: 'tin-tuc',
     categoryColor: 'text-indigo-700 bg-indigo-50 border-indigo-200',
     title: 'Ra mắt hệ thống bảo hành điện tử Cloud — Tra cứu lịch sử sửa chữa bằng số điện thoại',
-    excerpt: 'RepairFlow triển khai hệ thống bảo hành điện tử toàn quốc: mỗi ca sửa được cấp mã phiếu RP-2026 kèm tem niêm phong QR, khách tra cứu nhanh trạng thái chỉ bằng số điện thoại.',
+    excerpt: 'FixMate triển khai hệ thống bảo hành điện tử toàn quốc: mỗi ca sửa được cấp mã phiếu RP-2026 kèm tem niêm phong QR, khách tra cứu nhanh trạng thái chỉ bằng số điện thoại.',
     image: '/images/vn-handover-customer.jpg',
     date: '2026-08-20',
     readTime: '4 phút',
@@ -325,7 +325,7 @@ Nguyên nhân cốt lõi không phải do pin kém mà do thói quen sử dụng
     featured: false,
     tags: ['Bảo hành điện tử', 'Hệ thống Cloud', 'Chuyển đổi số'],
     author: {
-      name: 'Nhóm Phát Triển Công Nghệ RepairFlow',
+      name: 'Nhóm Phát Triển Công Nghệ FixMate',
       role: 'Bộ phận Hệ Thống & Phần Mềm',
       avatar: '/images/avatar-customer-long.jpg',
     },
@@ -334,24 +334,24 @@ Nguyên nhân cốt lõi không phải do pin kém mà do thói quen sử dụng
 
 Trước đây, khi mang thiết bị đi sửa chữa tại các cửa hàng truyền thống, khách hàng luôn phải giữ lại hóa đơn giấy nhỏ xíu. Sau 6 tháng hay 1 năm, giấy dễ bị rách, mờ mực hoặc thất lạc khiến quyền lợi bảo hành gặp phiền toái.
 
-Thấu hiểu điều đó, **RepairFlow chính thức đưa vào vận hành Hệ Thống Bảo Hành Điện Tử Cloud** trên toàn quốc từ tháng 08/2026.
+Thấu hiểu điều đó, **FixMate chính thức đưa vào vận hành Hệ Thống Bảo Hành Điện Tử Cloud** trên toàn quốc từ tháng 08/2026.
 
 ### Lợi ích vượt trội cho khách hàng
 
 - **Bảo hành theo Số Điện Thoại:** Quý khách chỉ cần đọc số điện thoại khi đến bất kỳ chi nhánh nào, nhân viên sẽ tra cứu được toàn bộ lịch sử linh kiện, ngày sửa và thời hạn bảo hành trong 3 giây.
 - **Tem niêm phong QR Code chống giả mạo:** Mỗi thiết bị bàn giao được dán tem hologram chứa mã QR định danh duy nhất. Khách hàng dùng camera điện thoại quét mã là xem ngay nhật ký 12 bước KCS.
-- **Tra cứu trực tuyến 24/7:** Truy cập trực tiếp tại trang web RepairFlow mục *Tra cứu tiến độ* để theo dõi thiết bị đang ở công đoạn nào (Đang đo kiểm, Đang chờ linh kiện, Đang test KCS, hay Đã sẵn sàng bàn giao).
+- **Tra cứu trực tuyến 24/7:** Truy cập trực tiếp tại trang web FixMate mục *Tra cứu tiến độ* để theo dõi thiết bị đang ở công đoạn nào (Đang đo kiểm, Đang chờ linh kiện, Đang test KCS, hay Đã sẵn sàng bàn giao).
 - **Hỗ trợ đồng bộ đa chi nhánh:** Tiếp nhận máy tại Hà Nội nhưng có thể bảo hành tại TP.HCM mà không gặp bất kỳ trở ngại nào.
     `,
   },
   {
     id: 8,
     slug: 'khai-truong-chi-nhanh-quan-10-hcm',
-    category: 'Hệ thống RepairFlow',
+    category: 'Hệ thống FixMate',
     categoryId: 'tin-tuc',
     categoryColor: 'text-indigo-700 bg-indigo-50 border-indigo-200',
     title: 'Khai trương chi nhánh Quận 10 TP.HCM — Tặng voucher 200K cho 100 khách đầu tiên',
-    excerpt: 'RepairFlow chính thức mở chi nhánh thứ 3 tại 789 Đường Cách Mạng Tháng 8, Quận 10, TP.HCM với cơ sở vật chất phòng sạch tiêu chuẩn quốc tế và máy móc hiện đại.',
+    excerpt: 'FixMate chính thức mở chi nhánh thứ 3 tại 789 Đường Cách Mạng Tháng 8, Quận 10, TP.HCM với cơ sở vật chất phòng sạch tiêu chuẩn quốc tế và máy móc hiện đại.',
     image: '/images/vn-storefront.jpg',
     date: '2026-08-15',
     readTime: '4 phút',
@@ -360,14 +360,14 @@ Thấu hiểu điều đó, **RepairFlow chính thức đưa vào vận hành H�
     featured: false,
     tags: ['Khai trương', 'Chi nhánh TP.HCM', 'Voucher 200K'],
     author: {
-      name: 'Ban Giám Đốc RepairFlow',
+      name: 'Ban Giám Đốc FixMate',
       role: 'Hội Đồng Quản Trị',
       avatar: '/images/avatar-customer-long.jpg',
     },
     content: `
 ## Đánh dấu bước tiến phục vụ khách hàng khu vực miền Nam
 
-Sau hơn 2 năm phát triển vững chắc với 2 chi nhánh tại Hà Nội phục vụ hơn **25.000 lượt khách hàng**, RepairFlow hân hạnh khai trương chi nhánh thứ 3 tại trung tâm công nghệ TP.HCM: **789 Đường Cách Mạng Tháng 8, Phường 15, Quận 10**.
+Sau hơn 2 năm phát triển vững chắc với 2 chi nhánh tại Hà Nội phục vụ hơn **25.000 lượt khách hàng**, FixMate hân hạnh khai trương chi nhánh thứ 3 tại trung tâm công nghệ TP.HCM: **789 Đường Cách Mạng Tháng 8, Phường 15, Quận 10**.
 
 ### Trang thiết bị tại chi nhánh mới
 

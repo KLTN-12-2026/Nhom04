@@ -114,7 +114,7 @@ function inspectDeviceModel(text, strictBooking = false) {
     }
 
     const shortIpM = norm.match(/\b0*(\d{1,4})\s*(pro\s*max|promax|prm|pro|plus)\b(?!\s*(?:gb|tb|mb|inch|hz|w|mah))/i);
-    const hasNonApple = /(macbook|mi |redmi|xiaomi|realme|oneplus|oppo|vivo|thinkpad|dell|asus|hp |acer)/i.test(norm);
+    const hasNonApple = /(macbook|mi |redmi|xiaomi|realme|oneplus|oppo|vivo|thinkpad|dell|asus|hp |acer|lenovo|msi|motorola|moto|edge|pixel|huawei|matebook|mate |honor|infinix|tecno|sony|xperia|nokia|surface|samsung|galaxy)/i.test(norm);
     if (shortIpM && !hasNonApple) {
       const num = parseInt(shortIpM[1], 10);
       const rawVar = shortIpM[2].trim().toLowerCase();

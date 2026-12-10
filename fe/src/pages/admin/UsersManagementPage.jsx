@@ -436,9 +436,11 @@ export const UsersManagementPage = () => {
           </div>
         }
       >
-        <form onSubmit={handleCreateUser} className="space-y-3">
+        <form onSubmit={handleCreateUser} autoComplete="off" className="space-y-3">
           <Input
             label="Họ Và Tên Nhân Sự / Khách Hàng *"
+            name="create_user_full_name"
+            autoComplete="off"
             placeholder="VD: Nguyễn Văn Nam"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
@@ -447,7 +449,9 @@ export const UsersManagementPage = () => {
 
           <Input
             label="Email Đăng Nhập *"
+            name="create_user_email"
             type="email"
+            autoComplete="new-email"
             placeholder="VD: nam.tech@repairsystem.vn"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -456,6 +460,8 @@ export const UsersManagementPage = () => {
 
           <Input
             label="Số Điện Thoại"
+            name="create_user_phone"
+            autoComplete="off"
             placeholder="VD: 0987654321"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
@@ -463,7 +469,9 @@ export const UsersManagementPage = () => {
 
           <Input
             label="Mật Khẩu Khởi Tạo *"
+            name="create_user_password"
             type="password"
+            autoComplete="new-password"
             placeholder="Tối thiểu 6 ký tự"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -510,10 +518,12 @@ export const UsersManagementPage = () => {
           </div>
         }
       >
-        <form onSubmit={handleResetPassword} className="space-y-3">
+        <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-3">
           <Input
             label="Mật Khẩu Mới *"
+            name="reset_new_password"
             type="password"
+            autoComplete="new-password"
             placeholder="Nhập ít nhất 6 ký tự..."
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}

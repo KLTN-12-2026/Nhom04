@@ -20,6 +20,7 @@ const {
   createOrderSchema, updateOrderStatusSchema,
   addOrderItemsSchema, orderFilterSchema,
   publicBookingSchema, deliverOrderSchema,
+  updateOrderCostSchema,
 } = require('../validators/order.validator');
 
 // -----------------------------------------------------------
@@ -147,6 +148,7 @@ router.post('/:id/receive',
 // -----------------------------------------------------------
 router.patch('/:id/cost',
   checkRole(['Admin', 'Technician']),
+  validate(updateOrderCostSchema),
   orderCtrl.updateCostAndTime
 );
 
@@ -186,6 +188,7 @@ router.delete('/:id/spare-parts/:partId',
 // -----------------------------------------------------------
 router.post('/:id/complete',
   checkRole(['Admin', 'Technician']),
+  validate(updateOrderCostSchema),
   orderCtrl.completeOrder
 );
 

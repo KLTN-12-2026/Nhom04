@@ -96,7 +96,7 @@ export const PublicFooter = () => {
   }, [isCustomer]);
 
   const hotline = settings?.store_hotline || settings?.hotline || '1900 6868';
-  const email = settings?.store_email || 'hotro@repairflow.vn';
+  const email = settings?.store_email || 'hotro@fixmate.vn';
   const openingHours = settings?.opening_hours || '08:00 – 21:00 mỗi ngày, kể cả Chủ Nhật & Lễ';
   const branches = Array.isArray(settings?.branches) && settings.branches.length > 0
     ? settings.branches
@@ -295,7 +295,7 @@ export const PublicFooter = () => {
         {/* ── Bottom Legal & Certifications Bar ────────────────────────────── */}
         <div className="bg-slate-950/80 border-t border-slate-800/80 py-4">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-500">
-            <p>© 2026 {settings?.store_name === 'RepairFlow' ? 'FixMate' : (settings?.store_name || 'FixMate')} Technology JSC · GPĐKKD số: 0101234567 do Sở KH&ĐT cấp</p>
+            <p>© 2026 {settings?.store_name || 'FixMate'} Technology JSC · GPĐKKD số: 0101234567 do Sở KH&ĐT cấp</p>
             <div className="flex flex-wrap items-center gap-4">
               <Link to="/services" className="hover:text-slate-300 transition-colors">Báo giá niêm yết</Link>
               <Link to="/news" className="hover:text-slate-300 transition-colors">Chính sách bảo hành</Link>

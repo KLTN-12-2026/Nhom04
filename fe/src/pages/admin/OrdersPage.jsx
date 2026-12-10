@@ -21,7 +21,7 @@ import PrintOrderVoucherModal from '../../components/orders/PrintOrderVoucherMod
 import StatusBadge from '../../components/common/StatusBadge';
 import { ordersApi } from '../../api/orders.api';
 import { reportsApi } from '../../api/reports.api';
-import { formatCurrency, formatDateTime } from '../../utils/formatters';
+import { formatCurrency, formatDateTime, formatDeviceDisplayName } from '../../utils/formatters';
 import AssignTechModal from '../../components/orders/AssignTechModal';
 import AiDispatchModal from '../../components/orders/AiDispatchModal';
 import OrderDetailModal from '../../components/orders/OrderDetailModal';
@@ -287,20 +287,20 @@ export const OrdersPage = () => {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {orders.map((order) => (
-                  <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-2.5 px-3.5">
-                      <div className="flex items-center gap-1 flex-wrap">
-                        <span className="font-mono font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-100 text-[11px]">
+                  <tr key={order.id} className="hover:bg-blue-50/40 transition-colors">
+                    <td className="py-2.5 px-3.5 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5 flex-nowrap">
+                        <span className="font-mono tabular-nums font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200/70 text-[11px] whitespace-nowrap">
                           #{order.order_code || order.id}
                         </span>
                         {order.is_urgent && (
-                          <span className="inline-flex items-center gap-0.5 text-[9px] font-black bg-rose-100 text-rose-700 px-1 py-0.2 rounded border border-rose-200 uppercase">
+                          <span className="inline-flex items-center gap-0.5 text-[9.5px] font-black bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded-md border border-rose-200 uppercase whitespace-nowrap">
                             <Zap className="w-2.5 h-2.5 fill-rose-600 text-rose-600" />
                             Gấp
                           </span>
                         )}
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5 font-mono">
+                      <div className="text-[10px] text-slate-400 mt-0.5 font-mono tabular-nums">
                         {formatDateTime(order.created_at)}
                       </div>
                     </td>
@@ -316,7 +316,10 @@ export const OrdersPage = () => {
 
                     <td className="py-2.5 px-3.5">
                       <div className="font-semibold text-slate-800">
-                        {order.device?.brand?.brand_name || order.CustomerDevice?.brand} {order.device?.model_name || order.CustomerDevice?.device_name || 'Thiết bị'}
+                        {formatDeviceDisplayName(
+                          order.device?.brand?.brand_name || order.CustomerDevice?.brand,
+                          order.device?.model_name || order.CustomerDevice?.device_name
+                        )}
                       </div>
                       <div className="text-[10px] text-blue-700 font-mono">
                         IMEI: {order.imei || order.device?.imei || order.device?.serial_number || order.CustomerDevice?.serial_number || 'N/A'}
@@ -370,19 +373,19 @@ export const OrdersPage = () => {
                       )}
                     </td>
 
-                    <td className="py-2.5 px-3.5">
+                    <td className="py-2.5 px-3.5 whitespace-nowrap">
                       <StatusBadge
                         statusId={order.status_id}
                         statusName={order.status?.status_name || order.OrderStatus?.status_name}
                       />
                     </td>
 
-                    <td className="py-2.5 px-3.5 text-right">
-                      <div className="font-mono font-bold text-slate-900">
-                        {formatCurrency(order.total_cost || 0)}
+                    <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
+                      <div className={`font-mono tabular-nums font-bold ${Number(order.total_cost) > 0 ? 'text-slate-900' : 'text-slate-400 font-normal'}`}>
+                        {Number(order.total_cost) > 0 ? formatCurrency(order.total_cost) : 'Chưa báo giá'}
                       </div>
                       {Number(order.deposit_amount) > 0 && (
-                        <div className="text-[10px] text-emerald-600 font-mono">
+                        <div className="text-[10px] text-emerald-600 font-mono tabular-nums">
                           Cọc: {formatCurrency(order.deposit_amount)}
                         </div>
                       )}
@@ -526,12 +529,12 @@ export const OrdersPage = () => {
         <Modal
           isOpen={!!attachmentOrder}
           onClose={() => setAttachmentOrder(null)}
-          maxWidth="max-w-3xl"
+          maxWidth="max-w-4xl"
           title={`Hồ Sơ Ảnh & Tài Liệu: #${attachmentOrder.order_code || attachmentOrder.id}`}
-          description={`Khách: ${attachmentOrder.customer?.full_name || attachmentOrder.Customer?.full_name || 'Khách vãng lai'}`}
+          description={`Thiết bị: ${attachmentOrder.device?.model_name || attachmentOrder.CustomerDevice?.device_name || 'Thiết bị sửa chữa'} • Khách: ${attachmentOrder.customer?.full_name || attachmentOrder.Customer?.full_name || 'Khách vãng lai'}`}
         >
-          <div className="py-2">
-            <OrderAttachmentsManager orderId={attachmentOrder.id} readOnly={false} />
+          <div className="py-1">
+            <OrderAttachmentsManager orderId={attachmentOrder.id} order={attachmentOrder} readOnly={false} />
           </div>
         </Modal>
       )}

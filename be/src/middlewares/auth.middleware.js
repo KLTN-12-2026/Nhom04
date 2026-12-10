@@ -29,15 +29,30 @@ const verifyToken = async (req, res, next) => {
     // Xác thực token
     const decoded = jwt.verify(token, jwtConfig.secret);
 
-    // Lấy thông tin user từ DB (đảm bảo account vẫn active)
+    // Lấy thông tin user từ DB (đảm bảo account tồn tại, đang hoạt động và token chưa bị thu hồi)
     const user = await User.findOne({
       where: { id: decoded.id },
       include: [{ model: Role, as: 'role', attributes: ['id', 'role_name'] }],
       attributes: { exclude: ['password_hash'] },
     });
 
-    if (!user) {
+    if (!user || !user.is_active) {
       return unauthorizedResponse(res, 'Tài khoản không tồn tại hoặc đã bị vô hiệu hóa');
+    }
+
+    // Kiểm tra token_version để vô hiệu hóa toàn bộ phiên cũ sau khi đổi mật khẩu hoặc khóa tài khoản
+    const currentTokenVersion = Number(user.token_version ?? 0);
+    const decodedTokenVersion = Number(decoded.token_version ?? 0);
+    if (decodedTokenVersion !== currentTokenVersion) {
+      return unauthorizedResponse(res, 'Phiên đăng nhập đã hết hiệu lực do mật khẩu hoặc trạng thái tài khoản thay đổi. Vui lòng đăng nhập lại');
+    }
+
+    // Lớp phòng vệ bổ sung theo password_changed_at cho token cũ chưa có token_version
+    if (decoded.token_version === undefined && user.password_changed_at && decoded.iat) {
+      const changedAtSec = Math.floor(new Date(user.password_changed_at).getTime() / 1000);
+      if (decoded.iat < changedAtSec) {
+        return unauthorizedResponse(res, 'Phiên đăng nhập đã hết hiệu lực do mật khẩu vừa được thay đổi. Vui lòng đăng nhập lại');
+      }
     }
 
     req.user = user;

@@ -29,13 +29,6 @@ const OrderSparePart = sequelize.define('order_spare_parts', {
     allowNull: false,
     comment: 'Giá linh kiện tại thời điểm sử dụng',
   },
-  // Virtual
-  subtotal: {
-    type: DataTypes.VIRTUAL,
-    get() {
-      return parseFloat(this.price_applied || 0) * (this.quantity || 1);
-    },
-  },
 }, {
   tableName: 'order_spare_parts',
   timestamps: false,

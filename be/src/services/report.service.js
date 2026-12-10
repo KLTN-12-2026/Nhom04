@@ -158,9 +158,14 @@ const getOrdersSummary = async (query) => {
     });
   }
 
-  // Top kỹ thuật viên
+  // Top kỹ thuật viên (TC-17: Chỉ tính doanh thu & số đơn hoàn tất từ đơn Hoàn thành/Đã bàn giao [6, 7], đồng bộ với getRevenue)
+  const completedStatusIds = [6, 7];
   const topTechnicians = await RepairOrder.findAll({
-    where: { ...whereClause, technician_id: { [Op.not]: null } },
+    where: {
+      ...whereClause,
+      technician_id: { [Op.not]: null },
+      status_id: { [Op.in]: completedStatusIds },
+    },
     attributes: [
       'technician_id',
       [fn('COUNT', col('repair_orders.id')), 'total_orders'],
@@ -168,7 +173,7 @@ const getOrdersSummary = async (query) => {
     ],
     include: [{ model: User, as: 'technician', attributes: ['id', 'full_name', 'email'] }],
     group: ['technician_id', 'technician.id', 'technician.full_name', 'technician.email'],
-    order: [[literal('total_orders'), 'DESC']],
+    order: [[literal('total_revenue'), 'DESC']],
     limit: 5,
   });
 

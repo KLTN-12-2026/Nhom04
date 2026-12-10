@@ -78,6 +78,22 @@ export const AuthProvider = ({ children }) => {
     initAuth();
   }, []);
 
+  // Lắng nghe sự kiện 401 từ axios interceptor để đồng bộ đăng xuất ngay
+  useEffect(() => {
+    const handleForceLogout = () => {
+      setUser(null);
+      setToken(null);
+    };
+    window.addEventListener('auth:logout', handleForceLogout);
+    return () => window.removeEventListener('auth:logout', handleForceLogout);
+  }, []);
+
+  const updateToken = useCallback((newToken) => {
+    if (!newToken) return;
+    localStorage.setItem('repair_token', newToken);
+    setToken(newToken);
+  }, []);
+
   const login = async (email, password) => {
     const res = await authApi.login(email, password);
     const data = res.data;
@@ -127,8 +143,9 @@ export const AuthProvider = ({ children }) => {
       login,
       logout,
       refreshUser,
+      updateToken,
     }),
-    [user, token, role, isAdmin, isTechnician, isAuthenticated, loading]
+    [user, token, role, isAdmin, isTechnician, isAuthenticated, loading, updateToken]
   );
 
   return (

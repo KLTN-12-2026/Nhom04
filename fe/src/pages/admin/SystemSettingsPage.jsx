@@ -28,10 +28,10 @@ export const SystemSettingsPage = () => {
 
   // Form State
   const [formData, setFormData] = useState({
-    store_name: 'RepairFlow',
+    store_name: 'FixMate',
     store_hotline: '1900 6868',
     store_phone: '024 7300 6868',
-    store_email: 'hotro@repairflow.vn',
+    store_email: 'hotro@fixmate.vn',
     opening_hours: '08:00 – 21:00 mỗi ngày, kể cả Chủ Nhật & Lễ',
     topbar_announcement: 'Linh kiện chính hãng 100% · Bảo hành điện tử 6–24 tháng',
     hero_promo_badge: 'Trung Tâm Sửa Chữa Thiết Bị Số Chuẩn ESD Quốc Tế',
@@ -50,10 +50,10 @@ export const SystemSettingsPage = () => {
       const data = res?.data || res;
       if (data) {
         setFormData({
-          store_name: data.store_name || 'RepairFlow',
+          store_name: data.store_name || 'FixMate',
           store_hotline: data.store_hotline || '1900 6868',
           store_phone: data.store_phone || '024 7300 6868',
-          store_email: data.store_email || 'hotro@repairflow.vn',
+          store_email: data.store_email || 'hotro@fixmate.vn',
           opening_hours: data.opening_hours || '08:00 – 21:00 mỗi ngày, kể cả Chủ Nhật & Lễ',
           topbar_announcement: data.topbar_announcement || 'Linh kiện chính hãng 100% · Bảo hành điện tử 6–24 tháng',
           hero_promo_badge: data.hero_promo_badge || 'Trung Tâm Sửa Chữa Thiết Bị Số Chuẩn ESD Quốc Tế',

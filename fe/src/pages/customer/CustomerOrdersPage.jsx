@@ -9,7 +9,9 @@ import {
 import { ordersApi } from '../../api/orders.api';
 import { reviewsApi } from '../../api/reviews.api';
 import { PrintOrderVoucherModal } from '../../components/orders/PrintOrderVoucherModal';
-import { formatDateTime, formatDate, formatCurrency } from '../../utils/formatters';
+import HandoverSummaryCard from '../../components/orders/HandoverSummaryCard';
+import OrderAttachmentsManager from '../../components/common/OrderAttachmentsManager';
+import { formatDateTime, formatDate, formatCurrency, getApiErrorMessage } from '../../utils/formatters';
 import toast from 'react-hot-toast';
 
 // Map status id to customer-friendly styling & text
@@ -75,6 +77,24 @@ export const CustomerOrdersPage = () => {
 
   // Keep search input responsive, debounce URL history synchronization
   const isTypingRef = React.useRef(false);
+  const activeDetailIdRef = React.useRef(null);
+
+  // Mở modal chi tiết và nạp đầy đủ dịch vụ, linh kiện & ảnh đính kèm
+  const handleOpenOrderDetail = async (order) => {
+    if (!order?.id) return;
+    activeDetailIdRef.current = order.id;
+    setSelectedOrder(order);
+    setDetailModalOpen(true);
+    try {
+      const res = await ordersApi.getOrderById(order.id);
+      const fullOrder = res?.data?.data || res?.data;
+      if (fullOrder && activeDetailIdRef.current === order.id) {
+        setSelectedOrder(fullOrder);
+      }
+    } catch (err) {
+      console.error('Không thể tải chi tiết đầy đủ đơn hàng:', err);
+    }
+  };
 
   // Sync keyword from URL search params on mount or browser back/forward
   useEffect(() => {
@@ -189,7 +209,7 @@ export const CustomerOrdersPage = () => {
         setDetailModalOpen(false);
       }
     } catch (err) {
-      alert(err.response?.data?.message || 'Không thể hủy đơn hàng vào lúc này');
+      toast.error(getApiErrorMessage(err, 'Không thể hủy đơn hàng vào lúc này'));
     } finally {
       setCancelling(false);
     }
@@ -215,7 +235,7 @@ export const CustomerOrdersPage = () => {
         fetchOrders();
       }, 1200);
     } catch (err) {
-      alert(err.response?.data?.message || 'Lỗi khi gửi đánh giá');
+      toast.error(getApiErrorMessage(err, 'Lỗi khi gửi đánh giá'));
     } finally {
       setSubmittingReview(false);
     }
@@ -467,10 +487,7 @@ export const CustomerOrdersPage = () => {
                           <td className="py-3 px-4 align-middle text-center">
                             <div className="flex items-center justify-center gap-1.5">
                               <button
-                                onClick={() => {
-                                  setSelectedOrder(order);
-                                  setDetailModalOpen(true);
-                                }}
+                                onClick={() => handleOpenOrderDetail(order)}
                                 className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
                                 title="Xem chi tiết đơn"
                               >
@@ -564,9 +581,9 @@ export const CustomerOrdersPage = () => {
                             ⚡ Hỏa tốc
                           </span>
                         )}
-                        {order.priority && order.priority !== 'Normal' && !order.is_urgent && (
+                        {order.priority && !['normal', 'low'].includes(String(order.priority).toLowerCase()) && !order.is_urgent && (
                           <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-                            {order.priority === 'Urgent' ? 'Khẩn cấp' : 'Ưu tiên cao'}
+                            {String(order.priority).toLowerCase() === 'urgent' ? 'Khẩn cấp' : 'Ưu tiên cao'}
                           </span>
                         )}
                       </div>
@@ -643,10 +660,7 @@ export const CustomerOrdersPage = () => {
 
                           <div className="flex items-center gap-2 flex-wrap w-full lg:w-auto">
                             <button
-                              onClick={() => {
-                                setSelectedOrder(order);
-                                setDetailModalOpen(true);
-                              }}
+                              onClick={() => handleOpenOrderDetail(order)}
                               className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
                             >
                               <Eye className="w-3.5 h-3.5 text-slate-500" />
@@ -1000,7 +1014,7 @@ export const CustomerOrdersPage = () => {
                           </span>
                         </div>
                         <span className="font-bold text-slate-900">
-                          {Number(item.price || item.service?.base_price || 0).toLocaleString('vi-VN')} đ
+                          {Number(item.price_applied ?? item.price ?? item.service?.base_price ?? 0).toLocaleString('vi-VN')} đ
                         </span>
                       </div>
                     ))
@@ -1020,7 +1034,7 @@ export const CustomerOrdersPage = () => {
                           </div>
                         </div>
                         <span className="font-bold text-slate-900">
-                          {Number(item.unit_price || 0 * (item.quantity || 1)).toLocaleString('vi-VN')} đ
+                          {Number((item.price_applied ?? item.unit_price ?? item.sparePart?.unit_price ?? 0) * (item.quantity || 1)).toLocaleString('vi-VN')} đ
                         </span>
                       </div>
                     ))
@@ -1072,30 +1086,21 @@ export const CustomerOrdersPage = () => {
                 </div>
               </div>
 
+              {/* Handover & Acceptance Summary when delivered */}
+              {(selectedOrder.status_id === 7 || selectedOrder.handover_receiver_name || selectedOrder.handover_notes) && (
+                <HandoverSummaryCard order={selectedOrder} />
+              )}
+
               {/* Attachments / Photos */}
               {selectedOrder.attachments && selectedOrder.attachments.length > 0 && (
                 <div>
                   <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Hình Ảnh / Biên Bản Đính Kèm</h4>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {selectedOrder.attachments.map((att, idx) => (
-                      <a
-                        key={idx}
-                        href={att.file_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="group relative rounded-xl overflow-hidden border border-slate-200 aspect-video bg-slate-100 flex items-center justify-center"
-                      >
-                        <img
-                          src={att.file_url}
-                          alt="Đính kèm"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                        />
-                        <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-medium">
-                          Xem ảnh phóng to
-                        </div>
-                      </a>
-                    ))}
-                  </div>
+                  <OrderAttachmentsManager
+                    orderId={selectedOrder.id}
+                    order={selectedOrder}
+                    initialAttachments={selectedOrder.attachments}
+                    readOnly={true}
+                  />
                 </div>
               )}
             </div>
@@ -1192,7 +1197,7 @@ export const CustomerOrdersPage = () => {
                   <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-2 animate-bounce" />
                   <h4 className="text-lg font-bold text-slate-800">Cảm ơn bạn đã đánh giá!</h4>
                   <p className="text-sm text-slate-500 mt-1">
-                    Ý kiến đóng góp quý báu của bạn giúp RepairFlow nâng cao chất lượng dịch vụ tốt hơn mỗi ngày.
+                    Ý kiến đóng góp quý báu của bạn giúp FixMate nâng cao chất lượng dịch vụ tốt hơn mỗi ngày.
                   </p>
                 </div>
               ) : (

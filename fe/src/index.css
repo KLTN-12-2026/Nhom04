@@ -48,44 +48,48 @@
 
 /* Flat Card */
 .flat-card {
-  @apply bg-white border border-slate-200 rounded-lg;
+  @apply bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_0_rgba(15,23,42,0.03)];
 }
 
 .flat-table th {
-  @apply bg-slate-50/90 text-slate-600 font-semibold text-xs border-b border-slate-200 px-3 py-2 text-left;
+  @apply bg-slate-50/95 text-slate-600 font-bold text-[11px] uppercase tracking-wider border-b border-slate-200 px-3.5 py-2.5 text-left whitespace-nowrap;
 }
 
 .flat-table td {
-  @apply border-b border-slate-100 px-3 py-2.5 text-xs text-slate-700;
+  @apply border-b border-slate-100/90 px-3.5 py-3 text-xs text-slate-700;
 }
 
-/* Chuẩn POS/ERP Việt Nam */
+/* Chuẩn POS/ERP Việt Nam — Sắc nét, chiều sâu tinh tế */
 .pos-card {
-  @apply bg-white border border-slate-200/80 rounded-xl p-3.5 shadow-xs;
+  @apply bg-white border border-slate-200/85 rounded-2xl p-4 shadow-[0_1px_3px_0_rgba(15,23,42,0.04),0_1px_2px_-1px_rgba(15,23,42,0.03)] transition-all duration-200;
 }
 
 .pos-header {
-  @apply flex items-center justify-between flex-wrap gap-2 pb-2 border-b border-slate-100 mb-2.5;
+  @apply flex items-center justify-between flex-wrap gap-2.5 pb-3 border-b border-slate-200/70 mb-3;
 }
 
 .pos-section-title {
-  @apply text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5 pb-1.5 border-b border-slate-100 mb-2;
+  @apply text-[11px] font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2 pb-2 border-b border-slate-100 mb-2.5;
 }
 
 .micro-chip {
-  @apply px-2 py-1 rounded-md text-[11px] font-medium border transition-all select-none cursor-pointer;
+  @apply px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all duration-150 select-none cursor-pointer;
 }
 
 .micro-chip-default {
-  @apply bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:border-slate-300;
+  @apply bg-slate-50/90 border-slate-200/90 text-slate-600 hover:bg-white hover:text-slate-900 hover:border-blue-300 hover:shadow-xs;
 }
 
 .micro-chip-active {
-  @apply bg-blue-600 border-blue-600 text-white font-semibold shadow-xs;
+  @apply bg-blue-600 border-blue-600 text-white font-semibold shadow-xs shadow-blue-600/20;
 }
 
 .micro-chip-amber-active {
-  @apply bg-amber-500 border-amber-500 text-white font-semibold shadow-xs;
+  @apply bg-amber-500 border-amber-500 text-white font-semibold shadow-xs shadow-amber-500/20;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 /* =========================================================
@@ -411,19 +415,25 @@ a,
   -webkit-tap-highlight-color: transparent;
 }
 
-input:focus,
 input:focus-visible,
-textarea:focus,
 textarea:focus-visible,
-select:focus,
-select:focus-visible,
-button:focus,
-button:focus-visible,
-a:focus,
-a:focus-visible,
-[role="button"]:focus,
-[role="button"]:focus-visible {
+select:focus-visible {
   outline: none;
+}
+
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid rgba(37, 99, 235, 0.35);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 

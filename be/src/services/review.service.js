@@ -60,7 +60,7 @@ const getReviews = async (query) => {
     limit,
     offset,
     include: [
-      { model: User, as: 'customer', attributes: ['id', 'full_name', 'email'] },
+      { model: User, as: 'customer', attributes: ['id', 'full_name'] },
       { model: RepairOrder, as: 'order', attributes: ['id', 'order_code'] },
     ],
     order: [['created_at', 'DESC']],
@@ -91,7 +91,7 @@ const getReviews = async (query) => {
 const getReviewById = async (id) => {
   const review = await Review.findByPk(id, {
     include: [
-      { model: User, as: 'customer', attributes: ['id', 'full_name', 'email'] },
+      { model: User, as: 'customer', attributes: ['id', 'full_name'] },
       { model: RepairOrder, as: 'order', attributes: ['id', 'order_code', 'issue_description'] },
     ],
   });

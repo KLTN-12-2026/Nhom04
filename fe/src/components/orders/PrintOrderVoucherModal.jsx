@@ -1,8 +1,16 @@
 import React, { useRef, useState, useEffect } from 'react';
 import Modal from '../common/Modal';
 import Button from '../common/Button';
-import { formatCurrency, formatDateTime } from '../../utils/formatters';
+import { formatCurrency, formatDateTime, formatDeviceDisplayName } from '../../utils/formatters';
 import { ordersApi } from '../../api/orders.api';
+import { useAuth } from '../../context/AuthContext';
+import {
+  resolveHandoverParties,
+  parseHandoverNotes,
+  extractReceiverPhoneFromNotes,
+  getPaymentStatusMeta,
+  getPaymentMethodLabel,
+} from '../../utils/handoverHelpers';
 import {
   Printer,
   Smartphone,
@@ -22,6 +30,7 @@ import {
 } from 'lucide-react';
 
 export const PrintOrderVoucherModal = ({ isOpen, onClose, order: initialOrder }) => {
+  const { user } = useAuth();
   const [order, setOrder] = useState(initialOrder);
   const printRef = useRef(null);
   const [isPrinting, setIsPrinting] = useState(false);
@@ -29,8 +38,8 @@ export const PrintOrderVoucherModal = ({ isOpen, onClose, order: initialOrder })
   useEffect(() => {
     if (initialOrder?.id) {
       setOrder(initialOrder);
-      // Nếu chưa có chi tiết dịch vụ hoặc linh kiện, tự động tải chi tiết đầy đủ
-      if (!initialOrder.orderServices && !initialOrder.orderSpareParts) {
+      // Nếu chưa có đầy đủ dịch vụ, linh kiện hoặc nhật ký bàn giao, tự động tải chi tiết
+      if (!initialOrder.orderServices || !initialOrder.statusHistory) {
         ordersApi
           .getOrderById(initialOrder.id)
           .then((res) => {
@@ -192,7 +201,7 @@ export const PrintOrderVoucherModal = ({ isOpen, onClose, order: initialOrder })
           <div>
             <div className="flex items-center gap-2">
               <span className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight uppercase">
-                REPAIRFLOW
+                FIXMATE
               </span>
               <span className="text-xs bg-slate-900 text-white font-bold px-2 py-0.5 rounded">
                 SERVICE CENTER
@@ -289,7 +298,10 @@ export const PrintOrderVoucherModal = ({ isOpen, onClose, order: initialOrder })
             <div className="flex justify-between">
               <span className="text-slate-500">Dòng máy:</span>
               <span className="font-bold text-slate-900">
-                {order.device?.brand?.brand_name || order.CustomerDevice?.brand || ''} {order.device?.model_name || order.CustomerDevice?.device_name || 'Thiết bị'}
+                {formatDeviceDisplayName(
+                  order.device?.brand?.brand_name || order.CustomerDevice?.brand,
+                  order.device?.model_name || order.CustomerDevice?.device_name
+                )}
               </span>
             </div>
             <div className="flex justify-between">
@@ -487,27 +499,99 @@ export const PrintOrderVoucherModal = ({ isOpen, onClose, order: initialOrder })
         </div>
 
         {/* Signatures Area */}
-        <div className="grid grid-cols-2 gap-8 text-center pt-3 border-t-2 border-dashed border-slate-200 text-xs">
-          <div className="space-y-12">
-            <div>
-              <span className="font-bold text-slate-900 uppercase block">KHÁCH HÀNG</span>
-              <span className="text-[11px] text-slate-400 italic">(Ký và ghi rõ họ tên)</span>
-            </div>
-            <span className="block font-semibold text-slate-700">
-              {order.handover_receiver_name || order.Customer?.full_name || order.customer?.full_name || ''}
-            </span>
-          </div>
+        {(() => {
+          const parties = resolveHandoverParties(order, user);
+          const payMeta = getPaymentStatusMeta(order.payment_status);
+          const parsedHandover = parseHandoverNotes(order.handover_notes);
+          const receiverPhone = extractReceiverPhoneFromNotes(parsedHandover);
+          return (
+            <div className="pt-3 border-t-2 border-dashed border-slate-200 space-y-3 text-xs">
+              {(order.status_id === 7 || order.handover_receiver_name || order.handover_notes) && (
+                <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200 text-[11px] space-y-1">
+                  <div className="font-bold text-emerald-900 uppercase">
+                    BIÊN BẢN NGHIỆM THU & BÀN GIAO THIẾT BỊ:
+                  </div>
+                  {parsedHandover.isStructured ? (
+                    <div className="space-y-0.5 text-slate-700">
+                      {parsedHandover.fields.sender && (
+                        <p><strong>• Bên giao:</strong> {parsedHandover.fields.sender}</p>
+                      )}
+                      {parsedHandover.fields.receiver && (
+                        <p><strong>• Bên nhận:</strong> {parsedHandover.fields.receiver}</p>
+                      )}
+                      {parsedHandover.fields.checklist && (
+                        <p className="text-emerald-800"><strong>• Xác nhận:</strong> {parsedHandover.fields.checklist}</p>
+                      )}
+                      {parsedHandover.fields.notes && (
+                        <p><strong>• Ghi chú:</strong> {parsedHandover.fields.notes}</p>
+                      )}
+                    </div>
+                  ) : (
+                    order.handover_notes && (
+                      <p className="text-slate-700 whitespace-pre-line">{order.handover_notes}</p>
+                    )
+                  )}
+                </div>
+              )}
 
-          <div className="space-y-12">
-            <div>
-              <span className="font-bold text-slate-900 uppercase block">ĐẠI DIỆN TRUNG TÂM</span>
-              <span className="text-[11px] text-slate-400 italic">(Ký, đóng dấu xác nhận)</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px]">
+                <div>
+                  <span className="text-slate-500">Trạng thái quyết toán: </span>
+                  <strong className="text-slate-900">{payMeta.label}</strong>
+                  {' • '}
+                  <span className="text-slate-600">{getPaymentMethodLabel(order.payment_method)}</span>
+                </div>
+                {order.handover_datetime && (
+                  <div className="font-mono text-slate-600">
+                    Bàn giao lúc: <strong className="text-slate-900">{formatDateTime(order.handover_datetime)}</strong>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-8 text-center pt-1">
+                <div className="space-y-12">
+                  <div>
+                    <span className="font-bold text-slate-900 uppercase block">BÊN NHẬN / KHÁCH HÀNG</span>
+                    <span className="text-[11px] text-slate-400 italic">(Ký và ghi rõ họ tên)</span>
+                  </div>
+                  <div>
+                    <span className="block font-semibold text-slate-800">
+                      {order.handover_receiver_name || parties.customerName}
+                    </span>
+                    {receiverPhone && receiverPhone !== parties.customerPhone && (
+                      <span className="block text-[11px] font-mono text-slate-600">
+                        SĐT người nhận: {receiverPhone}
+                      </span>
+                    )}
+                    {parties.customerPhone && (
+                      <span className="block text-[11px] font-mono text-slate-500">
+                        SĐT chủ đơn: {parties.customerPhone}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-12">
+                  <div>
+                    <span className="font-bold text-slate-900 uppercase block">BÊN GIAO / ĐẠI DIỆN TRUNG TÂM</span>
+                    <span className="text-[11px] text-slate-400 italic">(Ký, ghi rõ họ tên & xác nhận)</span>
+                  </div>
+                  <div>
+                    <span className="block font-semibold text-slate-800">
+                      {parties.deliverStaffName}
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      {parties.deliverRoleLabel}
+                      {parties.techName && parties.techName !== parties.deliverStaffName
+                        ? ` • KTV: ${parties.techName}`
+                        : ''}
+                    </span>
+                  </div>
+                </div>
+              </div>
             </div>
-            <span className="block font-semibold text-slate-700">
-              {order.technician?.full_name || 'Kỹ thuật viên trưởng'}
-            </span>
-          </div>
-        </div>
+          );
+        })()}
       </div>
     </Modal>
   );

@@ -4,7 +4,7 @@ const { DataTypes } = require('sequelize');
 const { sequelize } = require('../config/database');
 
 /**
- * customer_devices: id, user_id, category_id, brand_id, model_name, serial_number, created_at
+ * customer_devices: id, user_id, category_id, brand_id, model_name, serial_number, image_url, imei, color, storage_capacity, created_at
  */
 const CustomerDevice = sequelize.define('customer_devices', {
   id: {
@@ -36,6 +36,11 @@ const CustomerDevice = sequelize.define('customer_devices', {
     type: DataTypes.STRING(100),
     allowNull: true,
     comment: 'Số Serial',
+  },
+  image_url: {
+    type: DataTypes.STRING(255),
+    allowNull: true,
+    comment: 'Đường dẫn ảnh thiết bị',
   },
   imei: {
     type: DataTypes.STRING(50),

@@ -21,6 +21,16 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Backup folders & Local Docs / Agent Tools
+Docs_backup_*/
+Docs/
+.agents/
+QA_TEST_REPORT.md
+
 # Editor & System files
 .vscode/*
 !.vscode/extensions.json

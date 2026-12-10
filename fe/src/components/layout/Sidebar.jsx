@@ -198,25 +198,28 @@ export const Sidebar = ({
   const isMini = !isMobile && collapsed;
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-white border-r border-slate-200 text-slate-700 select-none transition-all duration-200">
+    <div className="flex h-full flex-col bg-white border-r border-slate-200/80 text-slate-700 select-none transition-all duration-200 shadow-[1px_0_8px_-4px_rgba(15,23,42,0.06)]">
       {/* Brand Header */}
-      <div className="flex h-14 items-center justify-between px-3.5 border-b border-slate-200 shrink-0 bg-white">
+      <div className="flex h-14 items-center justify-between px-3.5 border-b border-slate-200/70 shrink-0 bg-gradient-to-r from-slate-900 via-slate-900 to-blue-950 text-white">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white font-bold text-sm shadow-xs shrink-0">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-blue-500 to-indigo-500 text-white font-bold text-sm shadow-sm shadow-blue-500/30 shrink-0 ring-1 ring-white/20">
             <Wrench className="h-4 w-4" />
           </div>
           {!isMini && (
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="text-xs font-black uppercase tracking-wider text-slate-900 leading-none">
-                  Fix<span className="text-blue-600">Mate</span>
+                <span className="text-xs font-black uppercase tracking-wider text-white leading-none">
+                  Fix<span className="text-blue-400">Mate</span>
                 </span>
-                <span className="text-[9px] font-extrabold bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded uppercase tracking-tighter">
+                <span className="text-[9px] font-extrabold bg-blue-500/25 text-blue-200 border border-blue-400/30 px-1.5 py-0.5 rounded uppercase tracking-tighter">
                   ERP
                 </span>
               </div>
-              <div className="text-[10px] text-slate-500 font-medium mt-0.5 truncate">
-                {role === 'Admin' ? 'Hệ thống Quản Trị' : role === 'Technician' ? 'Phân hệ Kỹ Thuật' : 'Cổng Khách Hàng'}
+              <div className="text-[10px] text-slate-300 font-medium mt-0.5 truncate flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                <span className="truncate">
+                  {role === 'Admin' ? 'Hệ thống Quản Trị' : role === 'Technician' ? 'Phân hệ Kỹ Thuật' : 'Cổng Khách Hàng'}
+                </span>
               </div>
             </div>
           )}
@@ -225,7 +228,7 @@ export const Sidebar = ({
         {isMobile && (
           <button
             onClick={onClose}
-            className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+            className="rounded-md p-1.5 text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
           >
             <X className="h-4 w-4" />
           </button>
@@ -307,18 +310,18 @@ export const Sidebar = ({
                         <NavLink
                           to={item.path}
                           onClick={() => isMobile && onClose()}
-                          className={`flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] font-medium transition-all ${
+                          className={`flex items-center justify-between px-2.5 py-2 rounded-xl text-[13px] font-medium transition-all duration-150 ${
                             isMini ? 'justify-center p-2' : ''
                           } ${
                             isActive
-                              ? 'bg-blue-50 text-blue-700 font-bold shadow-xs'
-                              : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+                              ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold shadow-sm shadow-blue-600/20'
+                              : 'text-slate-600 hover:bg-slate-100/90 hover:text-slate-900'
                           }`}
                         >
                           <div className={`flex items-center gap-2.5 min-w-0 ${isMini ? 'justify-center' : ''}`}>
                             <Icon
                               className={`h-4 w-4 shrink-0 transition-colors ${
-                                isActive ? 'text-blue-600' : 'text-slate-400 group-hover:text-slate-600'
+                                isActive ? 'text-white' : 'text-slate-400 group-hover:text-blue-600'
                               }`}
                             />
                             {!isMini && <span className="truncate">{item.label}</span>}
@@ -327,12 +330,14 @@ export const Sidebar = ({
                           {!isMini && (
                             <div className="flex items-center gap-1.5">
                               {item.badgeKey === 'notif' && unreadCount > 0 && (
-                                <span className="px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-rose-500 text-white shrink-0">
+                                <span className={`px-1.5 py-0.2 text-[10px] font-bold rounded-full shrink-0 ${
+                                  isActive ? 'bg-white/25 text-white' : 'bg-rose-500 text-white'
+                                }`}>
                                   {unreadCount}
                                 </span>
                               )}
                               {isActive && (
-                                <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />
+                                <span className="w-1.5 h-1.5 rounded-full bg-white/90 shrink-0" />
                               )}
                             </div>
                           )}
