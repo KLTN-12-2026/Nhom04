@@ -130,16 +130,96 @@ class DirectDatabaseKnowledgeEngine:
         self.documents: List[Dict] = []
         self._initialized = False
         self._last_loaded: Optional[datetime] = None
+        self._chroma_client = None
+        self._chroma_collection = None
+
+    def _init_chroma(self):
+        """Initialize persistent ChromaDB vector collection (safe fallback if unavailable)."""
+        if self._chroma_collection is not None:
+            return
+        try:
+            import chromadb
+            os.makedirs(settings.CHROMA_PERSIST_DIR, exist_ok=True)
+            self._chroma_client = chromadb.PersistentClient(path=settings.CHROMA_PERSIST_DIR)
+            self._chroma_collection = self._chroma_client.get_or_create_collection(
+                name="fixmate_knowledge",
+                metadata={"hnsw:space": "cosine"},
+            )
+            logger.info(f"✅ ChromaDB initialized at {settings.CHROMA_PERSIST_DIR}")
+        except Exception as e:
+            logger.warning(f"⚠️ ChromaDB unavailable ({e}); using keyword engine only.")
+            self._chroma_client = None
+            self._chroma_collection = None
+
+    def _sync_chroma(self):
+        """Sync current documents into ChromaDB vector store."""
+        self._init_chroma()
+        if self._chroma_collection is None or not self.documents:
+            return
+        try:
+            ids = []
+            docs = []
+            metas = []
+            for d in self.documents:
+                doc_id = str(d.get("id", ""))
+                content = str(d.get("content", "")).strip()
+                if not doc_id or not content:
+                    continue
+                raw_meta = d.get("metadata") or {}
+                clean_meta = {
+                    str(k): str(v) if not isinstance(v, (str, int, float, bool)) else v
+                    for k, v in raw_meta.items()
+                }
+                clean_meta["title"] = str(d.get("title", doc_id))[:200]
+                ids.append(doc_id)
+                docs.append(content[:4000])
+                metas.append(clean_meta)
+
+            # Upsert in batches to avoid SQLite variable limits
+            batch_size = 50
+            for i in range(0, len(ids), batch_size):
+                self._chroma_collection.upsert(
+                    ids=ids[i:i + batch_size],
+                    documents=docs[i:i + batch_size],
+                    metadatas=metas[i:i + batch_size],
+                )
+            logger.info(f"🧠 ChromaDB synced {len(ids)} vectors into 'fixmate_knowledge'")
+        except Exception as e:
+            logger.warning(f"⚠️ ChromaDB sync skipped ({e})")
+
+    def _query_chroma(self, query: str, n_results: int = 5) -> Dict[str, float]:
+        """Return {doc_id: cosine_similarity_0_to_1} from ChromaDB."""
+        if self._chroma_collection is None:
+            return {}
+        try:
+            count = self._chroma_collection.count()
+            if count == 0:
+                return {}
+            res = self._chroma_collection.query(
+                query_texts=[query],
+                n_results=min(n_results, count),
+            )
+            ids_list = (res.get("ids") or [[]])[0]
+            dists_list = (res.get("distances") or [[]])[0]
+            scores = {}
+            for doc_id, dist in zip(ids_list, dists_list):
+                sim = max(0.0, 1.0 - float(dist))
+                scores[str(doc_id)] = sim
+            return scores
+        except Exception as e:
+            logger.warning(f"⚠️ ChromaDB query failed ({e})")
+            return {}
 
     def initialize(self):
-        """Load knowledge base directly from MySQL"""
+        """Load knowledge base directly from MySQL and sync ChromaDB"""
         if self._initialized:
             return
 
-        logger.info("🔄 Initializing Direct Database Knowledge Engine (MySQL)...")
+        logger.info("🔄 Initializing Direct Database + ChromaDB Knowledge Engine...")
         self._load_from_mysql()
+        self._sync_chroma()
         self._initialized = True
-        logger.info(f"✅ Loaded {len(self.documents)} knowledge documents directly from MySQL")
+        logger.info(f"✅ Loaded {len(self.documents)} knowledge documents (MySQL + ChromaDB)")
 
     def _load_from_mysql(self):
         """Fetch all knowledge records from MySQL database"""
@@ -301,7 +381,7 @@ class DirectDatabaseKnowledgeEngine:
                 cat_groups[c].append(f"• {s['service_name']}: {p_str}{t_str}")
 
             catalog_lines = [
-                "BẢNG DANH MỤC TOÀN BỘ CÁC NHÓM DỊCH VỤ SỬA CHỮA NIÊM YẾT TẠI REPAIRFLOW (TỪ CSDL):"
+                "BẢNG DANH MỤC TOÀN BỘ CÁC NHÓM DỊCH VỤ SỬA CHỮA NIÊM YẾT TẠI FIXMATE (TỪ CSDL):"
             ]
             for c_name, s_lines in cat_groups.items():
                 catalog_lines.append(f"\n📂 Nhóm: {c_name}")
@@ -329,7 +409,7 @@ class DirectDatabaseKnowledgeEngine:
                 "content": catalog_content,
                 "normalized": remove_accents(catalog_content),
                 "tokens": catalog_tokens,
-                "title": "Bảng danh mục toàn bộ dịch vụ sửa chữa niêm yết tại RepairFlow",
+                "title": "Bảng danh mục toàn bộ dịch vụ sửa chữa niêm yết tại FixMate",
                 "metadata": {
                     "source": "service_catalog",
                     "type": "catalog_overview",
@@ -424,7 +504,7 @@ class DirectDatabaseKnowledgeEngine:
                 except Exception:
                     branches_data = []
 
-                branch_lines = ["Hệ thống chi nhánh & Hotline tiếp nhận RepairFlow:"]
+                branch_lines = ["Hệ thống chi nhánh & Hotline tiếp nhận FixMate:"]
                 for b in branches_data:
                     b_name = b.get('name', '')
                     b_addr = b.get('address', '')
@@ -435,7 +515,7 @@ class DirectDatabaseKnowledgeEngine:
                 hours = settings_dict.get('opening_hours', '08:00 – 21:00 mỗi ngày, kể cả Chủ Nhật & Lễ')
                 hotline = settings_dict.get('store_hotline', '1900 6868')
                 phone = settings_dict.get('store_phone', '024 7300 6868')
-                email = settings_dict.get('store_email', 'hotro@repairflow.vn')
+                email = settings_dict.get('store_email', 'hotro@fixmate.vn')
                 warranty = settings_dict.get('warranty_policy', 'Bảo hành điện tử 6 – 24 tháng theo số điện thoại chính chủ, 1 đổi 1 trong 30 ngày.')
 
                 branch_lines.append(f"\n- **Giờ mở cửa:** {hours}")
@@ -461,7 +541,7 @@ class DirectDatabaseKnowledgeEngine:
                     "content": settings_text,
                     "normalized": remove_accents(settings_text),
                     "tokens": settings_tokens,
-                    "title": "Thông tin chi nhánh, giờ mở cửa & liên hệ RepairFlow",
+                    "title": "Thông tin chi nhánh, giờ mở cửa & liên hệ FixMate",
                     "metadata": {
                         "source": "system_settings",
                         "type": "hours_address",
@@ -474,9 +554,9 @@ class DirectDatabaseKnowledgeEngine:
         policies = [
             {
                 "id": "policy_warranty",
-                "title": "Chính sách bảo hành RepairFlow",
+                "title": "Chính sách bảo hành FixMate",
                 "content": (
-                    "Chính sách bảo hành tại RepairFlow:\n"
+                    "Chính sách bảo hành tại FixMate:\n"
                     "- Thay màn hình điện thoại/laptop: Bảo hành 6 đến 12 tháng\n"
                     "- Thay pin: Bảo hành 12 tháng, lỗi là đổi mới 1-đổi-1\n"
                     "- Sửa chữa mainboard, IC nguồn, vi mạch: Bảo hành 3 đến 6 tháng\n"
@@ -488,23 +568,23 @@ class DirectDatabaseKnowledgeEngine:
             },
             {
                 "id": "policy_hours_locations",
-                "title": "Giờ mở cửa và Chi nhánh RepairFlow",
+                "title": "Giờ mở cửa và Chi nhánh FixMate",
                 "content": (
-                    "Giờ làm việc và địa chỉ các chi nhánh RepairFlow:\n"
+                    "Giờ làm việc và địa chỉ các chi nhánh FixMate:\n"
                     "- Giờ mở cửa: 08:00 - 21:00 mỗi ngày (làm việc xuyên suốt cả Thứ 7, Chủ Nhật và ngày Lễ)\n"
                     "- Chi nhánh TP.HCM: 789 Đường Cách Mạng Tháng 8, Phường 15, Quận 10, TP. Hồ Chí Minh (Hotline: 028 7300 6868)\n"
                     "- Chi nhánh Cầu Giấy (Hà Nội): 123 Đường Cầu Giấy, P. Dịch Vọng, Q. Cầu Giấy (Hotline: 024 7300 6868)\n"
                     "- Chi nhánh Hai Bà Trưng (Hà Nội): 456 Phố Lê Duẩn, P. Phương Liên, Q. Hai Bà Trưng (Hotline: 024 7300 6869)\n"
                     "- Tổng đài toàn quốc: 1900 6868\n"
-                    "- Email liên hệ: hotro@repairflow.vn"
+                    "- Email liên hệ: hotro@fixmate.vn"
                 ),
                 "type": "hours_address"
             },
             {
                 "id": "policy_payment",
-                "title": "Phương thức thanh toán RepairFlow",
+                "title": "Phương thức thanh toán FixMate",
                 "content": (
-                    "Phương thức thanh toán tại RepairFlow:\n"
+                    "Phương thức thanh toán tại FixMate:\n"
                     "- Tiền mặt trực tiếp tại quầy\n"
                     "- Quẹt thẻ ngân hàng (ATM, Visa, MasterCard, JCB - không phụ phí)\n"
                     "- Chuyển khoản nhanh qua VietQR 24/7\n"
@@ -523,7 +603,7 @@ class DirectDatabaseKnowledgeEngine:
                     "3. KHÔNG DÙNG MÁY SẤY TÓC - Hơi nóng làm hỏng màn hình và đẩy nước sâu vào bo mạch!\n"
                     "4. KHÔNG CHO VÀO THÙNG GẠO - Bụi gạo bám vào cổng sạc và không hút ẩm kịp!\n"
                     "5. Lau khô bên ngoài bằng khăn mềm, tháo khay SIM và thẻ nhớ.\n"
-                    "6. Mang máy đến RepairFlow CÀNG SỚM CÀNG TỐT (trong 2 giờ đầu) để kỹ thuật viên tháo pin và sấy siêu âm chuyên dụng!"
+                    "6. Mang máy đến FixMate CÀNG SỚM CÀNG TỐT (trong 2 giờ đầu) để kỹ thuật viên tháo pin và sấy siêu âm chuyên dụng!"
                 ),
                 "type": "emergency"
             },
@@ -531,7 +611,7 @@ class DirectDatabaseKnowledgeEngine:
                 "id": "policy_free_inspection",
                 "title": "Chính sách kiểm tra máy và báo giá miễn phí",
                 "content": (
-                    "Chính sách kiểm tra máy tại RepairFlow:\n"
+                    "Chính sách kiểm tra máy tại FixMate:\n"
                     "- Kiểm tra máy, chẩn đoán lỗi và báo giá hoàn toàn MIỄN PHÍ 100%.\n"
                     "- Kỹ thuật viên kiểm tra trực tiếp trước mặt khách hàng, chỉ rõ nguyên nhân hư hỏng.\n"
                     "- Khách hàng không đồng ý sửa hoặc mang máy về hoàn toàn KHÔNG MẤT BẤT KỲ KHOẢN PHÍ NÀO.\n"
@@ -554,7 +634,7 @@ class DirectDatabaseKnowledgeEngine:
                 "id": "policy_quick_repair",
                 "title": "Thời gian sửa chữa và xem trực tiếp",
                 "content": (
-                    "Thời gian sửa chữa và xem trực tiếp tại RepairFlow:\n"
+                    "Thời gian sửa chữa và xem trực tiếp tại FixMate:\n"
                     "- Thay thế linh kiện thông dụng (màn hình, pin, camera, chân sạc, ép kính, vệ sinh máy...): LẤY NGAY sau 30 - 60 phút.\n"
                     "- Khách hàng được ngồi quan sát TRỰC TIẾP toàn bộ quá trình kỹ thuật viên thao tác.\n"
                     "- Chỉ với các lỗi bo mạch phức tạp cần đo đạc vi mạch thì kỹ thuật viên mới nhận máy lại (1 - 2 ngày), có biên nhận ký tên lên toàn bộ linh kiện máy."
@@ -565,7 +645,7 @@ class DirectDatabaseKnowledgeEngine:
                 "id": "policy_genuine_parts",
                 "title": "Cam kết linh kiện chính hãng",
                 "content": (
-                    "Cam kết linh kiện chính hãng tại RepairFlow:\n"
+                    "Cam kết linh kiện chính hãng tại FixMate:\n"
                     "- 100% linh kiện là hàng chính hãng hoặc linh kiện cao cấp từ nhà sản xuất uy tín hàng đầu (Pisen, Deji, màn hình GX/OLED, linh kiện bóc máy chuẩn...).\n"
                     "- Khách hàng được kiểm tra tem mác, niêm phong linh kiện mới trước khi thay thế.\n"
                     "- Bảo hành 1-đổi-1 từ 6 đến 12 tháng nếu có bất kỳ lỗi nào từ nhà sản xuất."
@@ -576,7 +656,7 @@ class DirectDatabaseKnowledgeEngine:
                 "id": "policy_parking",
                 "title": "Bãi giữ xe và tiện ích",
                 "content": (
-                    "Bãi giữ xe và tiện ích tại cửa hàng RepairFlow:\n"
+                    "Bãi giữ xe và tiện ích tại cửa hàng FixMate:\n"
                     "- Chi nhánh 123 Nguyễn Trãi (Q.1, TP.HCM) và 456 Lê Duẩn (Q.Đống Đa, Hà Nội) đều có bãi giữ xe máy và bãi đỗ xe ô tô rộng rãi.\n"
                     "- Miễn phí giữ xe 100%, có bảo vệ hỗ trợ trông coi và dắt xe chu đáo."
                 ),
@@ -992,10 +1072,36 @@ class DirectDatabaseKnowledgeEngine:
             if score >= 6.0:
                 scored.append((score, doc))
 
-        scored.sort(key=lambda x: x[0], reverse=True)
+        # Hybrid Vector Search: query ChromaDB semantic similarity
+        chroma_sims = self._query_chroma(query, n_results=max(n_results, 6))
+        doc_by_id = {str(d.get("id", "")): d for d in self.documents}
+        scored_ids = set()
+
+        # Boost keyword-matched docs that also have strong vector similarity
+        boosted_scored = []
+        for s, d in scored:
+            did = str(d.get("id", ""))
+            scored_ids.add(did)
+            sim = chroma_sims.get(did, 0.0)
+            if sim > 0.35:
+                s += round(sim * 10.0, 2)
+            boosted_scored.append((s, d))
+
+        # Include pure vector matches from ChromaDB if not already matched
+        for did, sim in chroma_sims.items():
+            if did not in scored_ids and sim >= 0.42 and did in doc_by_id:
+                d = doc_by_id[did]
+                # Skip water emergency doc unless water damage query
+                if d.get("metadata", {}).get("type") == "emergency" and not has_any(
+                    ['roi nuoc', 'vo nuoc', 'vao nuoc', 'dich nuoc', 'bi uot', 'may uot', 'ngam nuoc', 'do nuoc', 'nuoc vao']
+                ):
+                    continue
+                boosted_scored.append((round(sim * 18.0, 2), d))
+
+        boosted_scored.sort(key=lambda x: x[0], reverse=True)
 
         results = []
-        for score, doc in scored[:n_results]:
+        for score, doc in boosted_scored[:n_results]:
             results.append({
                 "content": doc["content"],
                 "title": doc.get("title", ""),
@@ -1029,6 +1135,20 @@ class DirectDatabaseKnowledgeEngine:
             "title": (metadata or {}).get("title", doc_id),
             "metadata": metadata or {"source": "uploaded"}
         })
+        if self._chroma_collection is not None:
+            try:
+                raw_meta = metadata or {"source": "uploaded"}
+                clean_meta = {
+                    str(k): str(v) if not isinstance(v, (str, int, float, bool)) else v
+                    for k, v in raw_meta.items()
+                }
+                self._chroma_collection.upsert(
+                    ids=[str(doc_id)],
+                    documents=[content[:4000]],
+                    metadatas=[clean_meta],
+                )
+            except Exception as ce:
+                logger.warning(f"ChromaDB upsert failed for {doc_id}: {ce}")
         logger.info(f"✅ Added knowledge document: {doc_id}")
 
     def _format_size(self, size_bytes: int) -> str:
@@ -1150,8 +1270,8 @@ class DirectDatabaseKnowledgeEngine:
         }
 
     def reload_all(self):
-        """Reload everything: MySQL database + all document files"""
-        logger.info("🔄 Reloading all knowledge (MySQL + Document Files)...")
+        """Reload everything: MySQL database + all document files + ChromaDB"""
+        logger.info("🔄 Reloading all knowledge (MySQL + Document Files + ChromaDB)...")
         # Preserve user manual upload docs that aren't file-based
         manual_docs = [
             d for d in self.documents
@@ -1159,6 +1279,7 @@ class DirectDatabaseKnowledgeEngine:
         ]
         self._load_from_mysql()
         self.documents.extend(manual_docs)
+        self._sync_chroma()
         logger.info(f"✅ RAG fully re-indexed: {len(self.documents)} total documents")
 
     def reload_db_knowledge(self):
@@ -1176,6 +1297,13 @@ class DirectDatabaseKnowledgeEngine:
         file_chunks_count = sum(1 for d in self.documents if d.get("metadata", {}).get("source") == "document_file")
         files_count = len([f for f in KNOWLEDGE_DOCS_DIR.iterdir() if f.is_file()]) if KNOWLEDGE_DOCS_DIR.exists() else 0
 
+        chroma_count = 0
+        if self._chroma_collection is not None:
+            try:
+                chroma_count = self._chroma_collection.count()
+            except Exception:
+                chroma_count = 0
+
         return {
             "total_documents": len(self.documents),
             "initialized": self._initialized,
@@ -1184,8 +1312,10 @@ class DirectDatabaseKnowledgeEngine:
             "faqs_count": faqs_count,
             "document_files_count": files_count,
             "file_chunks_count": file_chunks_count,
+            "vector_db": "ChromaDB" if self._chroma_collection is not None else "In-Memory Keyword",
+            "chroma_vectors": chroma_count,
             "storage_dir": str(KNOWLEDGE_DOCS_DIR),
-            "source": "MySQL Database + Document Files (Direct)",
+            "source": "MySQL + Document Files + ChromaDB",
             "last_loaded": self._last_loaded.isoformat() if self._last_loaded else None
         }
 

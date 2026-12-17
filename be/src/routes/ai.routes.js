@@ -17,6 +17,7 @@ const path = require('path');
 const jwt = require('jsonwebtoken');
 const jwtConfig = require('../config/jwt');
 const { verifyToken, checkRole } = require('../middlewares/auth.middleware');
+const { aiChatLimiter } = require('../middlewares/rateLimit.middleware');
 
 const getAIServiceUrl = () => process.env.AI_SERVICE_URL || 'http://localhost:8000';
 const getAIAdminKey = () => (process.env.AI_INTERNAL_API_KEY || '').trim();
@@ -44,9 +45,15 @@ async function proxyToAI(req, res, targetPath, method = 'POST', body = null, { i
 
   return new Promise((resolve) => {
     const protocol = url.protocol === 'https:' ? https : http;
+    const clientIp =
+      req.headers?.['cf-connecting-ip'] ||
+      (typeof req.headers?.['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'].split(',')[0].trim() : '') ||
+      req.ip ||
+      '';
     const headers = {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
+      ...(clientIp ? { 'X-Forwarded-For': String(clientIp) } : {}),
     };
     if (isAdmin) {
       const adminKey = getAIAdminKey();
@@ -145,7 +152,7 @@ async function proxyMultipartUploadToAI(req, res) {
   }
 
   const url = new URL(`${getAIServiceUrl()}/knowledge/upload`);
-  const boundary = `----RepairFlowBoundary${Date.now().toString(16)}`;
+  const boundary = `----FixMateBoundary${Date.now().toString(16)}`;
   const safeFilename = path.basename(req.file.originalname || 'document.txt').replace(/["\r\n]/g, '_');
   const sourceVal = String(req.body?.source || 'admin_upload').replace(/[\r\n]/g, '');
 
@@ -215,7 +222,7 @@ async function proxyMultipartUploadToAI(req, res) {
 }
 
 // ─── PUBLIC: POST /api/ai/chat ────────────────────────────────────────────────
-router.post('/chat', async (req, res) => {
+router.post('/chat', aiChatLimiter, async (req, res) => {
   try {
     const { message, session_id, sessionId, history = [] } = req.body;
     const effectiveSessionId = session_id || sessionId;

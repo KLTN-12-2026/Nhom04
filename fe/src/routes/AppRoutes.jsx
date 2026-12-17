@@ -33,6 +33,8 @@ const UsersManagementPage = lazy(() => import('../pages/admin/UsersManagementPag
 const ChatbotPage = lazy(() => import('../pages/admin/ChatbotPage'));
 const SystemSettingsPage = lazy(() => import('../pages/admin/SystemSettingsPage'));
 const AIKnowledgePage = lazy(() => import('../pages/admin/AIKnowledgePage'));
+const SystemLogsPage = lazy(() => import('../pages/admin/SystemLogsPage'));
+const CustomerSupportPage = lazy(() => import('../pages/customer/CustomerSupportPage'));
 
 // Technician Pages (lazy loaded - isolated from customer bundle)
 const MyTasksPage = lazy(() => import('../pages/technician/MyTasksPage'));
@@ -64,7 +66,7 @@ const PageFallback = () => (
 );
 
 // Login guard: If user is already logged in, redirect them into their portal
-const LoginGuard = () => {
+const LoginGuard = ({ initialMode = 'login' }) => {
   const { isAuthenticated, role, loading } = useAuth();
   if (loading) return null;
   if (isAuthenticated) {
@@ -72,7 +74,7 @@ const LoginGuard = () => {
     if (role === 'Technician') return <Navigate to="/tech/tasks" replace />;
     if (role === 'Customer') return <Navigate to="/customer/orders" replace />;
   }
-  return <LoginPage />;
+  return <LoginPage initialMode={initialMode} />;
 };
 
 export const AppRoutes = () => {
@@ -91,7 +93,8 @@ export const AppRoutes = () => {
         </Route>
 
         {/* Auth */}
-        <Route path="/login" element={<LoginGuard />} />
+        <Route path="/login" element={<LoginGuard initialMode="login" />} />
+        <Route path="/register" element={<LoginGuard initialMode="register" />} />
 
         {/* Protected Routes */}
         <Route element={<ProtectedRoute />}>
@@ -112,6 +115,7 @@ export const AppRoutes = () => {
               <Route path="chatbot" element={<ChatbotPage />} />
               <Route path="ai-knowledge" element={<AIKnowledgePage />} />
               <Route path="settings" element={<SystemSettingsPage />} />
+              <Route path="logs" element={<SystemLogsPage />} />
               <Route path="notifications" element={<NotificationsPage />} />
             </Route>
           </Route>
@@ -143,7 +147,7 @@ export const AppRoutes = () => {
               <Route path="notifications" element={<NotificationsPage />} />
               {/* Redirect legacy / redundant customer routes */}
               <Route path="services" element={<Navigate to="/services" replace />} />
-              <Route path="support" element={<Navigate to="/customer/settings" replace />} />
+              <Route path="support" element={<CustomerSupportPage />} />
             </Route>
           </Route>
         </Route>

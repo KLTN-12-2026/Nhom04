@@ -6,11 +6,13 @@ import hmac
 import logging
 import os
 import re
+import time
+from collections import deque
 from contextlib import asynccontextmanager
 from typing import List, Optional
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form, BackgroundTasks, Depends, Header
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, BackgroundTasks, Depends, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -27,9 +29,39 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# In-memory session store (for multi-turn conversations)
+# In-memory session store (for multi-turn conversations, bounded to prevent memory leak)
 # In production, use Redis
+MAX_SESSIONS = 500
 session_store: dict = {}
+
+# Sliding-window rate limiter for direct AI /chat calls (30 req / 5 min per IP)
+AI_CHAT_WINDOW_SEC = 300
+AI_CHAT_MAX_REQ = 30
+_chat_rate_store: dict = {}
+
+
+def check_ai_chat_rate_limit(http_req: Request):
+    cf_ip = http_req.headers.get("cf-connecting-ip")
+    xff = http_req.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    client_ip = cf_ip or xff or (http_req.client.host if http_req.client else "unknown")
+    now = time.time()
+    cutoff = now - AI_CHAT_WINDOW_SEC
+    dq = _chat_rate_store.get(client_ip)
+    if dq is None:
+        if len(_chat_rate_store) >= 2000:
+            _chat_rate_store.pop(next(iter(_chat_rate_store)))
+        dq = deque()
+        _chat_rate_store[client_ip] = dq
+    while dq and dq[0] <= cutoff:
+        dq.popleft()
+    if len(dq) >= AI_CHAT_MAX_REQ:
+        retry_after = max(1, int(dq[0] + AI_CHAT_WINDOW_SEC - now))
+        raise HTTPException(
+            status_code=429,
+            detail=f"Bạn gửi tin nhắn quá nhanh. Vui lòng thử lại sau {retry_after} giây.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    dq.append(now)
 
 
 # ─── Startup & Shutdown ───────────────────────────────────────────────────────
@@ -37,7 +69,7 @@ session_store: dict = {}
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Initialize services on startup"""
-    logger.info("🚀 Starting RepairFlow AI Service...")
+    logger.info("🚀 Starting FixMate AI Service...")
 
     # Initialize RAG engine (non-blocking)
     try:
@@ -66,8 +98,8 @@ async def lifespan(app: FastAPI):
 # ─── FastAPI App ──────────────────────────────────────────────────────────────
 
 app = FastAPI(
-    title="RepairFlow AI Service",
-    description="RAG + Agent AI Service for RepairFlow customer support",
+    title="FixMate AI Service",
+    description="RAG + Agent AI Service for FixMate customer support",
     version="1.0.0",
     lifespan=lifespan
 )
@@ -154,19 +186,22 @@ class DocumentUpdateRequest(BaseModel):
 # ─── Main Chat Endpoint ───────────────────────────────────────────────────────
 
 @app.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest):
+async def chat(request: ChatRequest, http_req: Request):
     """
     Main chat endpoint with RAG + Agent pipeline:
     1. Check agent for structured tasks (order lookup, booking)
     2. Retrieve context from RAG
     3. Generate response with LLM (or smart fallback)
     """
+    check_ai_chat_rate_limit(http_req)
     message = request.message.strip()
     if not message:
         raise HTTPException(status_code=400, detail="message cannot be empty")
 
-    # Get or create session
+    # Get or create session (evict oldest if cap exceeded)
     session_id = request.session_id or f"sess_{os.urandom(8).hex()}"
+    if session_id not in session_store and len(session_store) >= MAX_SESSIONS:
+        session_store.pop(next(iter(session_store)))
     session_state = session_store.get(session_id, {})
 
     # Extract history turns
@@ -489,13 +524,20 @@ async def pull_llm_model(background_tasks: BackgroundTasks):
 
 @app.get("/llm/status", dependencies=[Depends(verify_admin_access)])
 async def get_llm_status():
-    """Check LLM availability"""
+    """Check LLM availability (Gemini LangChain + Ollama fallback)"""
     available = await llm_service.check_availability()
+    gemini_keys_count = len(llm_service.gemini_keys)
     return {
-        "available": available,
-        "model": llm_service.active_model or settings.OLLAMA_MODEL,
+        "available": available or gemini_keys_count > 0,
+        "ollama_available": available,
+        "model": settings.GEMINI_MODEL if gemini_keys_count > 0 else (llm_service.active_model or settings.OLLAMA_MODEL),
         "target_model": settings.OLLAMA_MODEL,
-        "base_url": settings.OLLAMA_BASE_URL
+        "base_url": settings.OLLAMA_BASE_URL,
+        "langchain_gemini": {
+            "enabled": gemini_keys_count > 0,
+            "model": settings.GEMINI_MODEL,
+            "keys_configured": gemini_keys_count,
+        },
     }
 
 
@@ -507,11 +549,18 @@ async def health_check():
     rag_stats = rag_engine.get_stats()
     return {
         "status": "healthy",
-        "service": "RepairFlow AI",
+        "service": "FixMate AI",
         "version": "1.0.0",
+        "llm": {
+            "langchain_gemini_keys": len(llm_service.gemini_keys),
+            "gemini_model": settings.GEMINI_MODEL,
+            "ollama_fallback_model": settings.OLLAMA_MODEL,
+        },
         "rag": {
             "initialized": rag_stats.get("initialized", False),
-            "documents": rag_stats.get("total_documents", 0)
+            "documents": rag_stats.get("total_documents", 0),
+            "vector_db": rag_stats.get("vector_db", "ChromaDB"),
+            "chroma_vectors": rag_stats.get("chroma_vectors", 0),
         }
     }
 
@@ -519,7 +568,7 @@ async def health_check():
 @app.get("/")
 async def root():
     return {
-        "message": "🤖 RepairFlow AI Service",
+        "message": "🤖 FixMate AI Service",
         "version": "1.0.0",
         "endpoints": {
             "chat": "POST /chat",
